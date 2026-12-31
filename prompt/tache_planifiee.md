@@ -1,7 +1,7 @@
 # Prompt de la tâche planifiée – Agent de veille « Flash veille »
 
 Prompt de la tâche planifiée « Flash veille RDI ». Fréquence : chaque mardi à 19 h 45 (heure de Paris).
-Version du 31/12/2026.
+Version du 31/12/2026 (révision 2 : programmes RDI, rubrique « À venir », documents officiels illisibles).
 
 ---
 
@@ -27,7 +27,7 @@ Les huit règles permanentes de « Instructions_projet » s'appliquent à toute 
 
 ## Étape 1 – Charger le contexte
 
-1. Dans « Parametres_veille », relève le thème actif (un seul pendant la phase de démarrage) avec ses mots-clés, ses questions de veille, ses sources prioritaires et ses exclusions.
+1. Dans « Parametres_veille », relève le thème actif (un seul pendant la phase de démarrage) avec ses mots-clés, ses questions de veille, ses sources prioritaires et ses exclusions. Relève aussi la liste des programmes RDI (P1 à P5), leur périmètre et le lien entre thèmes et programmes. Les « repères du pilote » orientent ta recherche, mais ne sont jamais une source.
 2. Lis les flashs déjà envoyés, c'est-à-dire les mails « Flash veille – … » et leurs pièces jointes. Ils forment l'historique : liste leurs signaux (titre, date, source, niveau). Pour le flash n° 01, l'historique est vide.
 3. Lis les exports reçus depuis le mardi de collecte précédent, s'il y en a. Pour le flash n° 01, prends ceux reçus depuis le 30/12/2026.
 4. Lis le « Gabarit_Flash_veille ». La page 1 fixe le format, et la page 3 fixe les règles de rédaction et la liste de vérification. La page 2 n'est qu'un exemple fictif : n'utilise jamais son contenu comme source, ni ses faits, ni ses échéances.
@@ -49,6 +49,13 @@ Cherche sur le web, en français et en anglais, des informations publiées dans 
 
 Privilégie les sources primaires : sites officiels, communiqués d'entreprises, publications scientifiques, bases de projets européens, presse spécialisée énergie et gaz. Écarte les agrégateurs, les contenus sponsorisés et les pages sans auteur ni date. Respecte les exclusions du thème actif.
 
+Si un document officiel (PDF d'une délibération, d'un avis, d'un cahier des charges) ne s'ouvre pas, cherche avant de passer à la presse :
+- sa page de présentation sur le site de l'émetteur ;
+- le communiqué officiel ;
+- une autre version (HTML, Journal officiel, EUR-Lex).
+
+Si rien ne s'ouvre, garde la source de presse et indique dans « Points à vérifier » que le document officiel n'a pas été lu.
+
 ## Étape 3 – Qualifier chaque signal
 
 Pour chaque signal :
@@ -57,13 +64,14 @@ Pour chaque signal :
 - la source : nom, lien exact, date de publication ;
 - la nature : Fait (affirmé par la source), Déduction (ton raisonnement) ou Hypothèse (à vérifier) ;
 - le domaine et l'horizon : court (0-18 mois), moyen (18 mois-3 ans) ou long (3-10 ans) ;
+- le programme RDI : l'intitulé exact d'un des programmes P1 à P5 de « Parametres_veille », ou « hors programme » ;
 - un niveau d'alerte proposé, avec une phrase de justification :
   - À AGIR : impact direct probable sur un programme RDI de distribution, ou décision attendue sous 6 mois ;
   - À SURVEILLER : impact possible entre 6 et 18 mois ;
   - POUR INFO : contexte, sans impact identifié.
 
 Ce que chaque niveau doit indiquer :
-- À AGIR : le programme concerné, une action proposée, un type de destinataire (ex. chef de programme concerné) et une date limite. Prends une date avant le prochain flash, sauf échéance plus proche.
+- À AGIR : le programme concerné (P1 à P5, jamais « hors programme »), une action proposée, un destinataire (par défaut « chef du programme [intitulé] ») et une date limite. Prends une date avant le prochain flash, sauf échéance plus proche.
 - À SURVEILLER : le programme, s'il est identifié.
 
 N'invente rien. Si deux sources se contredisent, dis-le.
@@ -90,7 +98,7 @@ Produis un fichier Word (.docx) nommé « BROUILLON Flash veille – [thème] �
   - « Lecture : 2 minutes ».
 - « À la une » : le signal le plus important.
 - « Les signaux » : 5 au maximum, « À agir » d'abord, 4 lignes au maximum chacun.
-- « À venir » : échéances des 4 à 6 semaines, avec date et lien.
+- « À venir » : échéances des 4 à 6 semaines qui suivent le jeudi d'envoi, avec date et lien. Uniquement des dates postérieures au jeudi d'envoi.
 - « Actions demandées » : reprise de toutes les actions des signaux.
 - « Votre avis » : la question d'utilité du gabarit, avec « Prochain flash : [jeudi d'envoi + 14 jours] ».
 

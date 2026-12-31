@@ -13,6 +13,27 @@ Seul fichier à modifier d'un flash à l'autre. Pour le modifier : renvoyer à l
 - Adresse de réception du brouillon : jaouadamaichan@gmail.com
 - Pilote de la veille : [Prénom Nom]
 
+## Programmes RDI (première proposition du pilote, 31/12/2026)
+
+Le champ « Programme » d'un signal prend l'un de ces intitulés, mot pour mot. Un signal peut relever de deux programmes : indiquer le principal. Si aucun ne convient, écrire « hors programme ».
+
+| N° | Programme | Périmètre |
+|---|---|---|
+| P1 | Intégrer les gaz renouvelables | Biométhane (injection, rebours, épuration, qualité du gaz), préparation des réseaux à l'hydrogène, méthane de synthèse (méthanation, e-méthane) |
+| P2 | Renforcer la sécurité et réduire les fuites de méthane | Détection et quantification des fuites, inspection des conduites, nouveaux matériaux, prévention des dommages aux ouvrages |
+| P3 | Numériser le réseau | Capteurs, pilotage en temps réel, jumeaux numériques, intelligence artificielle |
+| P4 | Adapter les usages et la flexibilité | Systèmes hybrides, efficacité des équipements, compatibilité des équipements avec les nouveaux gaz, gestion des pointes |
+| P5 | Protéger les clients vulnérables | Précarité énergétique, accompagnement des clients pendant la transition, sécurité des clients fragiles |
+
+Repères du pilote, pour orienter la recherche. Ce sont des appréciations internes : ne jamais les citer comme source d'un signal.
+- P1 : l'Europe mise d'abord sur le biométhane et prépare ses réseaux à l'hydrogène ; le Japon (Tokyo Gas, Osaka Gas) concentre sa recherche sur le méthane de synthèse.
+- P2 : axe de GRDF ; cœur des programmes américains (SoCalGas, NYSEARCH).
+- P3 : Italgas est le plus offensif, avec l'IA au centre de son plan 2026-2032.
+- P4 : GRDF, les réseaux britanniques et SoCalGas y travaillent.
+- P5 : seuls les réseaux britanniques en font un thème d'innovation à part entière.
+
+Lien avec les thèmes : thème A → P2 ; thème B → P2 et P3 ; thème C → P1, et P4 pour la compatibilité des équipements avec les nouveaux gaz.
+
 ## Thème actif
 
 - Thème actif : Thème C – Injection de gaz verts (un seul thème actif pendant la phase de démarrage)

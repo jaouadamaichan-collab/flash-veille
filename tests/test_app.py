@@ -132,3 +132,21 @@ def test_tables_absentes_message_clair(faux, monkeypatch):
     at.button[0].click().run()
     assert not at.exception
     assert any("sql/schema.sql" in e.value for e in at.error)
+
+
+def test_enregistrer_un_retour_garde_le_meme_flash(faux):
+    """Régression du 31/12 : une édition vide laissée par un essai en échec portait le même libellé ;
+    après l'enregistrement d'un retour, la liste basculait sur elle et les autres signaux disparaissaient."""
+    vide = faux.table("flash_editions").insert({"numero": 0, "mode": "test", "theme": "Injection de gaz verts", "theme_code": "C",
+                                                "periode_debut": "2026-12-30", "periode_fin": "2027-01-12", "envoi_prevu": "2027-01-14",
+                                                "diffusion": "Interne", "cree_le": "2027-01-12T10:00:00+00:00"}).execute().data[0]
+    at = ouvrir()
+    at.text_input[0].input("secret")
+    at.button[0].click().run()
+    assert vide["id"] not in at.selectbox[0].options and len(at.selectbox[0].options) == 1
+    boutons = lambda: [b for b in at.button if b.label == "Enregistrer ce retour"]
+    assert len(boutons()) == 3
+    boutons()[0].click().run()
+    assert len(boutons()) == 3
+    boutons()[1].click().run()
+    assert len(faux.tables["flash_retours"]) == 2

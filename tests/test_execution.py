@@ -300,3 +300,27 @@ def test_candidats_ecartes_enregistres_avec_les_retenus(env, monkeypatch):
     ecartes = [s for s in faux.tables["flash_signaux"] if not s["retenu"]]
     assert [s["titre"] for s in ecartes] == ["Baromètre France gaz"]
     assert ecartes[0]["a_la_une"] is False and ecartes[0]["programme_code"] is None
+
+
+def test_essai_en_echec_ne_laisse_pas_d_edition_vide(env, monkeypatch):
+    faux, _, _ = env
+
+    def casse(*a, **k):
+        raise RuntimeError("insertion refusée")
+
+    monkeypatch.setattr(db.Base, "enregistrer_signaux", casse)
+    assert run.executer("test", date(2027, 1, 13), True) == 1
+    assert faux.tables["flash_editions"] == []
+
+
+def test_date_de_source_mal_formee_normalisee():
+    from flash import controles
+    from flash.config import Config
+
+    from .exemples import PERIODE
+
+    candidats, _ = controles.filtrer_candidats(candidats_bruts(), PERIODE, URLS_VUES, [], [], [])
+    redige = flash_redige()
+    redige["signaux"][2]["sources"][0]["date"] = "janvier 2027"
+    flash, _ = controles.verifier_flash(redige, Config.charger(), PERIODE, candidats, [])
+    assert flash["signaux"][2]["sources"][0]["date"] == "2027-01-07"  # reprise de la date vérifiée du candidat

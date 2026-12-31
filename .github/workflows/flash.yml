@@ -1,0 +1,67 @@
+name: Flash veille
+
+on:
+  schedule:
+    # Heures UTC (Paris = UTC+1 l'hiver, UTC+2 l'été). Le script ne travaille qu'autour des mardis de collecte.
+    - cron: "45 18 * * 2"   # mardi 19 h 45 : collecte et brouillon
+    - cron: "0 6 * * 3"     # mercredi 7 h : rattrapage si le flash de la veille manque
+    - cron: "0 7 * * 1"     # lundi 8 h : rappel de notation si la collecte a lieu demain
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test : flash n° 00 sur les 14 derniers jours · force : refaire le dernier flash manquant · auto / rattrapage / rappel : comme le calendrier"
+        type: choice
+        options: [test, force, auto, rattrapage, rappel]
+        default: test
+      sans_mail:
+        description: "Produire le Word sans l'envoyer (téléchargeable dans les artefacts)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: flash-veille
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  flash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Produire et envoyer le flash
+        env:
+          ANTHROPIC_API_KEY:    ${{ secrets.ANTHROPIC_API_KEY }}
+          EXA_API_KEY:          ${{ secrets.EXA_API_KEY }}
+          SUPABASE_URL:         ${{ secrets.FLASH_SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.FLASH_SUPABASE_SERVICE_KEY }}
+          GMAIL_EXPEDITEUR:     ${{ secrets.GMAIL_EXPEDITEUR }}
+          GMAIL_MOT_DE_PASSE:   ${{ secrets.GMAIL_MOT_DE_PASSE }}
+          GMAIL_DESTINATAIRE:   ${{ secrets.GMAIL_DESTINATAIRE }}
+          URL_APP_RETOURS:      ${{ secrets.URL_APP_RETOURS }}
+          NOMS_INTERDITS:       ${{ secrets.NOMS_INTERDITS }}
+        run: |
+          case "${{ github.event.schedule }}" in
+            "45 18 * * 2") MODE=auto ;;
+            "0 6 * * 3")   MODE=rattrapage ;;
+            "0 7 * * 1")   MODE=rappel ;;
+            *)             MODE="${{ inputs.mode }}" ;;
+          esac
+          ARGS="--mode $MODE"
+          if [ "${{ inputs.sans_mail }}" = "true" ]; then ARGS="$ARGS --sans-mail"; fi
+          python -m flash.run $ARGS
+      - name: Garder le Word 90 jours
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flash-veille-${{ github.run_number }}
+          path: sortie/
+          if-no-files-found: ignore
+          retention-days: 90

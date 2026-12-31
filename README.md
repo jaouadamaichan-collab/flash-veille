@@ -1,43 +1,129 @@
-# Flash veille RDI
+# Flash veille RDI – agent autonome
 
-Archive versionnée de l'agent « Flash veille » de la direction RDI d'un gestionnaire de réseau de distribution de gaz.
+Un mardi sur deux à 19 h 45, une GitHub Action :
 
-Ce dépôt **n'exécute rien**. Il garde l'historique des fichiers de l'agent et de leurs modifications. L'agent lui-même est une tâche planifiée Claude qui lit ses fichiers dans Gmail.
+1. **cherche** les faits des 14 derniers jours sur le thème actif avec Exa, puis avec la recherche web de Claude. Claude lit les pages et les PDF, comme les délibérations de la CRE ou les textes officiels ;
+2. **vérifie en code** chaque signal. Elle écarte les URL inventées, les faits hors période, les sujets déjà publiés et les noms confidentiels. Un signal n'est « À agir » qu'avec deux sources indépendantes, un programme, une action, un destinataire et une date ;
+3. **rédige** le flash dans le gabarit Word, sur une page, avec des sources cliquables ;
+4. **envoie le brouillon** en pièce jointe à l'adresse du pilote, et à elle seule ;
+5. **apprend** de vos retours, que vous saisissez dans l'app Streamlit.
 
-## Comment l'agent fonctionne
-
-| Élément | Où | Détail |
-|---|---|---|
-| Moteur | Tâche planifiée Claude « Flash veille RDI » (`trig_01Pcu9P9NmFieR8XJVWLzjUS`) | Chaque mardi à 19 h 45, heure de Paris. Hors semaine de flash, s'arrête sans rien envoyer. |
-| Référentiel | Gmail du pilote : mail « Référentiel Flash veille – [date] » le plus récent | Pièces jointes : `Parametres_veille.md`, `Instructions_projet.md`, `Gabarit_Flash_veille.docx` |
-| Historique | Gmail : mails « Flash veille – [thème] – n° – date » | Flashs validés et envoyés, transférés par le pilote. L'agent s'en sert pour ne pas reproposer un signal. |
-| Exports | Gmail : mails dont l'objet commence par « Export » | Exports des plateformes de sourcing et de veille |
-| Sortie | Un mail au pilote, avec un brouillon Word en pièce jointe | Objet : « Brouillon Flash veille n° [XX] – [thème] – à valider avant jeudi 10 h » |
-
-L'agent ne publie jamais : le pilote choisit les signaux, fait relire les « À agir » par un expert et envoie lui-même le flash le jeudi à 10 h.
-
-## Contenu du dépôt
-
-| Dossier | Fichier | Rôle |
-|---|---|---|
-| `prompt/` | `tache_planifiee.md` | Prompt de la tâche planifiée, identique à celui qui tourne |
-| `config/` | `Parametres_veille.md` | Calendrier, thème actif, mots-clés, questions, sources : le seul fichier à changer d'un flash à l'autre |
-| `config/` | `Instructions_projet.md` | Les 8 règles permanentes de l'agent |
-| `gabarit/` | `Gabarit_Flash_veille.docx` | Page 1 : format du flash · page 2 : exemple fictif · page 3 : règles et liste de vérification |
-| `tests/` | `2026-12-31_*` | Prompt et brouillon du test du 31/12/2026 (flash n° 00, période du 17 au 30/12) |
-| `historique/` | (vide) | Pour y archiver les flashs envoyés, si tu le souhaites |
+```
+Exa ──┐                                  ┌── Word (gabarit) ──► mail au pilote
+      ├─► recherche Claude ─► contrôles ─► rédaction Claude ─► contrôles ─┤
+Web ──┘   (lit pages et PDF)  (en code)    (sélection, ≤ 5)   (en code)   └── Supabase ◄── app de retours
+                 ▲                              ▲                                         │
+                 └──────────── préférences apprises (consignes, leçons, exemples, sources) ┘
+```
 
 ## Calendrier
 
-- Date de référence : mardi 12/01/2027, collecte du flash n° 01.
-- Flash n° 01 : thème C (injection de gaz verts), période du 30/12/2026 au 12/01/2027, envoi le jeudi 14/01/2027.
-- Flashs suivants : tous les 14 jours (n° 02 le 28/01, n° 03 le 11/02/2027).
+| Flash | Collecte (mardi soir) | Période couverte | Envoi aux lecteurs |
+|---|---|---|---|
+| n° 01 | 12/01/2027 | 30/12/2026 → 12/01/2027 | jeudi 14/01/2027 |
+| n° 02 | 26/01/2027 | 13/01 → 26/01/2027 | jeudi 28/01/2027 |
+| n° 03 | 09/02/2027 | 27/01 → 09/02/2027 | jeudi 11/02/2027 |
 
-## Modifier l'agent
+L'action démarre aussi à deux autres moments, et ne fait rien quand il n'y a pas lieu :
+- **mercredi à 7 h, rattrapage** : si le flash de la veille manque (échec, cron GitHub sauté), il est refait, et le mail le signale ;
+- **lundi à 8 h, rappel** : si la collecte a lieu le lendemain et que moins de la moitié des signaux du flash précédent sont notés, un rappel part au pilote.
 
-1. Modifier le fichier dans ce dépôt par une PR, pour garder la trace du changement.
-2. Pour que l'agent le prenne en compte :
-   - un fichier de `config/` ou le gabarit : t'envoyer un nouveau mail « Référentiel Flash veille – [date] » avec les trois fichiers à jour en pièce jointe ;
-   - le prompt : mettre à jour la tâche planifiée (Claude peut le faire), puisque le prompt est stocké dans la tâche.
+En cas d'échec, un mail « Flash veille : échec » part au pilote, et le rattrapage du mercredi retente.
+Les heures sont celles de l'hiver ; l'été, tout a lieu une heure plus tard, car GitHub planifie en UTC.
 
-Ce dépôt doit rester **privé** : le gabarit et les paramètres sont des documents internes. On n'y met aucune donnée réseau, aucun document confidentiel et aucun nom de startup en discussion.
+## Mise en place (une fois)
+
+1. **Supabase** : pas de nouveau projet. Les tables vont dans le projet de veille-ftt, avec le préfixe `flash_`.
+   L'offre gratuite limite à 2 projets actifs, et met en pause un projet sans activité pendant une semaine.
+   veille-ftt travaille chaque jour, donc son projet reste actif.
+   - Dans *SQL Editor* du projet veille-ftt, exécuter `sql/schema.sql`. Le script ne touche à aucune table de veille-ftt.
+   - Garder l'URL et la **clé secrète** `sb_secret_…` de ce projet. L'agent refuse la clé publique.
+2. **Exa**
+   - Créer une clé sur dashboard.exa.ai.
+   - Sans clé Exa, l'agent fonctionne avec la seule recherche Claude et le signale dans le mail.
+3. **Secrets GitHub** (*Settings → Secrets and variables → Actions*)
+
+   | Secret | Valeur |
+   |---|---|
+   | `ANTHROPIC_API_KEY` | même clé que veille-ftt |
+   | `EXA_API_KEY` | clé Exa |
+   | `FLASH_SUPABASE_URL` | même valeur que l'URL Supabase de veille-ftt |
+   | `FLASH_SUPABASE_SERVICE_KEY` | même valeur que la clé secrète Supabase de veille-ftt |
+   | `GMAIL_EXPEDITEUR`, `GMAIL_MOT_DE_PASSE` | mêmes valeurs que veille-ftt (mot de passe d'application Google) |
+   | `GMAIL_DESTINATAIRE` | `jaouadamaichan@gmail.com`. Toute autre adresse fait échouer l'envoi. |
+   | `URL_APP_RETOURS` | adresse de l'app Streamlit (étape 4) |
+   | `NOMS_INTERDITS` | startups en discussion avec l'entreprise, séparées par des virgules ; jamais dans le code |
+
+4. **App de retours (Streamlit Cloud)**
+   - *New app*, dépôt `flash-veille`, branche `main`, fichier `app/retours.py`.
+   - Dans *Secrets*, ajouter :
+     ```toml
+     SUPABASE_URL = "https://….supabase.co"
+     SUPABASE_SERVICE_KEY = "sb_secret_…"
+     MOT_DE_PASSE_APP = "un mot de passe à vous"
+     ```
+   - Copier l'adresse de l'app dans le secret GitHub `URL_APP_RETOURS`.
+5. **Premier essai**
+   - *Actions → Flash veille → Run workflow*, mode `test`.
+   - Vous recevez un flash n° 00 sur les 14 derniers jours, marqué TEST. Le Word reste aussi téléchargeable dans les artefacts de l'exécution.
+
+## Vos retours et ce que l'agent en fait
+
+Dans l'app, pour chaque signal :
+- pour un « À agir », le nom de l'expert qui l'a relu. Passer le flash en « Envoyé aux lecteurs » sans relecteur affiche un avertissement, sans bloquer ;
+- utile ou pas utile ;
+- le niveau attendu et le programme attendu ;
+- si l'action était pertinente ;
+- un commentaire libre ;
+- s'il a été gardé dans la version envoyée aux lecteurs.
+
+Les candidats écartés par l'agent sont listés à part : vous pouvez signaler ceux qui « auraient dû figurer ».
+Pour le flash entier : son statut, sa date d'envoi, ta note, et les votes « oui » et « non » des lecteurs.
+Ces votes alimentent le registre d'envoi (onglet *Historique*), mais pas l'apprentissage.
+
+L'app gère aussi :
+- **Sources** : à privilégier, fiable, ou à exclure. Une source exclue est bloquée dès le flash suivant ;
+- **Consignes** : des instructions durables, par exemple « suivre davantage le Japon sur le méthane de synthèse ». Chacune a une portée : tous les thèmes, ou un seul ;
+- **Leçons** : à partir de 3 nouveaux retours, l'agent propose jusqu'à 3 leçons, avec le thème actif pour portée. Vous les validez, avec la possibilité de changer leur portée, ou vous les rejetez ; seules les leçons validées s'appliquent.
+
+À chaque flash, l'agent reçoit :
+- vos consignes ;
+- les leçons validées ;
+- les 25 derniers exemples notés **du thème actif**, avec vos corrections ;
+- le taux d'utilité par programme et par source ;
+- vos avis sur les sources.
+
+Rien n'est réentraîné : l'agent est guidé par vos retours. Les règles de la veille restent au-dessus de vos préférences : sources vérifiées, deux sources pour « À agir », aucune donnée confidentielle, envoi au seul pilote.
+
+## Modifier la veille
+
+**Dans l'app, onglet *Paramètres*** :
+- le thème actif ;
+- pour chaque thème : son nom, ses mots-clés, ses questions, ses acteurs suivis, ses sources prioritaires, ses exclusions et ses programmes liés ;
+- les intitulés et périmètres de P1 à P5 (les codes restent fixes) ;
+- les repères du pilote ;
+- le nom du pilote et le lien des flashs précédents.
+
+Chaque enregistrement est vérifié, puis crée une version datée appliquée au flash suivant. Chaque flash garde le numéro de la version qu'il a utilisée, et l'app permet de revenir à une version précédente.
+
+**Verrouillé dans le dépôt** (`config/parametres.yaml`, par PR) : l'adresse de réception, le calendrier, les modèles, les plafonds et le budget.
+Les valeurs de ce fichier servent aussi de version initiale tant qu'aucune version n'a été enregistrée dans l'app.
+
+## Coût
+
+Estimations, à vérifier sur la grille tarifaire en vigueur :
+- recherche web Claude : 10 $ les 1 000 recherches ;
+- lecture des pages et PDF : gratuite, seuls les tokens sont facturés ;
+- Exa : 7 $ les 1 000 requêtes, contenus inclus.
+
+Le coût estimé de chaque flash figure dans le mail et dans l'onglet *Historique*. La recherche s'arrête si elle dépasse `budget_dollars_par_flash` (8 $ par défaut).
+
+## Développement
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest -q                       # tests hors ligne, sans clé ni réseau
+python -m flash.run --mode test --sans-mail   # essai réel, Word dans sortie/
+```
+
+`archive/` conserve la version précédente de l'agent : la tâche planifiée Claude et le test du 31/12/2026.

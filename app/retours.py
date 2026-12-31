@@ -12,6 +12,7 @@ from datetime import date
 from pathlib import Path
 
 import streamlit as st
+from postgrest.exceptions import APIError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -416,7 +417,20 @@ def main() -> None:
     if not verifier_acces():
         return
     c = client()
-    cfg, version = config(c)
+    try:
+        cfg, version = config(c)
+    except APIError as e:
+        detail = getattr(e, "message", "") or str(e)
+        if "flash_parametres" in detail or "does not exist" in detail or "schema cache" in detail or getattr(e, "code", "") in ("42P01", "PGRST205"):
+            st.error(
+                "Les tables du Flash veille sont introuvables dans Supabase. "
+                "Exécutez le fichier sql/schema.sql dans le SQL Editor du projet Supabase de veille-ftt, "
+                "puis rechargez cette page. Vérifiez aussi que SUPABASE_URL, dans les secrets de l'app, "
+                "est bien l'URL de ce projet."
+            )
+        else:
+            st.error(f"Supabase a refusé la requête : {detail[:300]}")
+        return
     onglets = st.tabs(["Noter un flash", "Sources", "Consignes et leçons", "Paramètres", "Historique"])
     with onglets[0]:
         page_noter(c, cfg)

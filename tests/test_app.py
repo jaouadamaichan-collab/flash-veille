@@ -118,3 +118,17 @@ def test_nouvelle_version_des_parametres(faux):
     next(b for b in at.button if b.label == "Revenir").click().run()
     assert [x["contenu"]["theme_actif"] for x in faux.tables["flash_parametres"]] == ["A", "B", "A"]
     assert faux.tables["flash_parametres"][-1]["commentaire"].startswith("Retour à la version")
+
+
+def test_tables_absentes_message_clair(faux, monkeypatch):
+    from postgrest.exceptions import APIError
+
+    def absente(self):
+        raise APIError({"message": "Could not find the table 'public.flash_parametres' in the schema cache", "code": "PGRST205"})
+
+    monkeypatch.setattr(fdb.Base, "parametres_courants", absente)
+    at = ouvrir()
+    at.text_input[0].input("secret")
+    at.button[0].click().run()
+    assert not at.exception
+    assert any("sql/schema.sql" in e.value for e in at.error)

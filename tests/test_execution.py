@@ -283,3 +283,20 @@ def test_budget_depasse_le_flash_est_quand_meme_redige(env, monkeypatch):
     e = faux.tables["flash_editions"][0]
     assert any("Budget dépassé" in p for p in e["problemes"])
     assert len(envoyes) == 1 and "(brouillon)" in envoyes[0][4]
+
+
+def test_candidats_ecartes_enregistres_avec_les_retenus(env, monkeypatch):
+    """Régression du 31/12 : l'insertion groupée retenus + écartés violait la contrainte NOT NULL de a_la_une."""
+    faux, envoyes, _ = env
+    bruts = candidats_bruts() + [{"titre": "Baromètre France gaz", "faits": "868 sites", "date_evenement": "2027-01-08",
+                                  "programme": "hors programme",
+                                  "sources": [{"nom": "NaTran", "url": "https://www.natran.fr/barometre", "date": "2027-01-08"}]}]
+
+    def recherche(claude, *a, **k):
+        return {"candidats": bruts, "a_venir": [], "problemes": []}, set(URLS_VUES) | {"https://www.natran.fr/barometre"}
+
+    monkeypatch.setattr(run.recherche, "lancer", recherche)
+    assert run.executer("auto", date(2027, 1, 12), False) == 0
+    ecartes = [s for s in faux.tables["flash_signaux"] if not s["retenu"]]
+    assert [s["titre"] for s in ecartes] == ["Baromètre France gaz"]
+    assert ecartes[0]["a_la_une"] is False and ecartes[0]["programme_code"] is None

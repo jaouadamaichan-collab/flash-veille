@@ -203,8 +203,8 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
         detail = f"{type(e).__name__} : {e}"
         traceback.print_exc()
         print("Usage au moment de l'échec :", compteur.resume())
-        if flash_id is not None and not test:
-            base.supprimer_edition(flash_id)  # le brouillon n'est pas parti : le rattrapage du mercredi le refera
+        if flash_id is not None:
+            base.supprimer_edition(flash_id)  # brouillon inachevé : retiré (le rattrapage du mercredi refera un flash normal)
             flash_id = None
         base.fin_execution(ex_id, "echec", detail, flash_id, compteur.cout)
         if not sans_mail and expediteur and mdp:

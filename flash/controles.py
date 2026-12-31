@@ -146,8 +146,9 @@ def verifier_flash(brouillon: dict, cfg: Config, periode: Periode, candidats: li
             u = normaliser_url(src.get("url", ""))
             if u in urls_ok:
                 ref = urls_ok[u]
+                d = lire_date(src.get("date")) or lire_date(ref.get("date"))
                 sources.append({"nom": src.get("nom") or ref.get("nom") or domaine(u), "url": ref["url"],
-                                "date": src.get("date") or ref.get("date")})
+                                "date": d.isoformat() if d else None})
         if not sources:
             problemes.append(f"Signal retiré (sources absentes de la collecte) : « {titre[:60]} »")
             continue

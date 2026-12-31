@@ -80,7 +80,24 @@ def libelle_portee(cfg: Config, p: str) -> str:
 
 
 def jjmm(d: str | None) -> str:
-    return date.fromisoformat(d[:10]).strftime("%d/%m/%Y") if d else "—"
+    """Date au format jj/mm/aaaa ; une date mal formée (recopiée d'une source) est affichée telle quelle."""
+    if not d:
+        return "—"
+    try:
+        return date.fromisoformat(str(d)[:10]).strftime("%d/%m/%Y")
+    except ValueError:
+        return str(d)
+
+
+def heure_locale(horodatage: str) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    try:
+        d = datetime.fromisoformat(horodatage.replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Paris"))
+        return d.strftime("%d/%m à %H h %M")
+    except (TypeError, ValueError):
+        return "?"
 
 
 def liens(sources: list[dict]) -> str:
@@ -94,11 +111,20 @@ def enregistrer_retour(c, signal_id: int, valeurs: dict) -> None:
 # ---------------------------------------------------------------- Noter un flash
 def page_noter(c, cfg: Config) -> None:
     flashs = c.table("flash_editions").select("*").order("cree_le", desc=True).limit(30).execute().data
+    # Une édition sans aucun signal est le reste d'une exécution interrompue : on ne la propose pas
+    avec_signaux = {s["edition_id"] for s in c.table("flash_signaux").select("edition_id")
+                    .in_("edition_id", [f["id"] for f in flashs]).execute().data} if flashs else set()
+    flashs = [f for f in flashs if f["id"] in avec_signaux]
     if not flashs:
         st.info("Aucun flash pour l'instant. Le premier sera produit le mardi de collecte, ou lancez un test depuis GitHub (Actions → Flash veille → Run workflow, mode test).")
         return
-    libelle = {f["id"]: f"n° {f['numero']:02d}{' (test)' if f['mode'] == 'test' else ''} – envoi {jjmm(f['envoi_prevu'])}" for f in flashs}
-    fid = st.selectbox("Flash", list(libelle), format_func=libelle.get)
+    # Libellé unique (deux tests ont le même numéro et la même date d'envoi) et sélection gardée par identifiant
+    libelle = {f["id"]: f"n° {f['numero']:02d}{' (test)' if f['mode'] == 'test' else ''} – envoi {jjmm(f['envoi_prevu'])}"
+                        f" – produit le {heure_locale(f['cree_le'])}" for f in flashs}
+    ids = list(libelle)
+    if st.session_state.get("flash_choisi") not in ids:
+        st.session_state["flash_choisi"] = ids[0]
+    fid = st.selectbox("Flash", ids, format_func=libelle.get, key="flash_choisi")
     f = next(x for x in flashs if x["id"] == fid)
     st.markdown(
         f"<div class='bandeau'><b>FLASH VEILLE</b>&nbsp;&nbsp; {f['theme']} – n° {f['numero']:02d}<br>"

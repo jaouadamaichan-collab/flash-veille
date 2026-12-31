@@ -119,7 +119,8 @@ def page_noter(c, cfg: Config) -> None:
         st.info("Aucun flash pour l'instant. Le premier sera produit le mardi de collecte, ou lancez un test depuis GitHub (Actions → Flash veille → Run workflow, mode test).")
         return
     # Libellé unique (deux tests ont le même numéro et la même date d'envoi) et sélection gardée par identifiant
-    libelle = {f["id"]: f"n° {f['numero']:02d}{' (test)' if f['mode'] == 'test' else ''} – envoi {jjmm(f['envoi_prevu'])}"
+    libelle = {f["id"]: f"n° {f['numero']:02d}{' v' + str(f['version']) if (f.get('version') or 1) > 1 else ''}"
+                        f"{' (test)' if f['mode'] == 'test' else ''} – envoi {jjmm(f['envoi_prevu'])}"
                         f" – produit le {heure_locale(f['cree_le'])}" for f in flashs}
     ids = list(libelle)
     if st.session_state.get("flash_choisi") not in ids:
@@ -234,9 +235,52 @@ def page_noter(c, cfg: Config) -> None:
             st.session_state["avertir_relecture"] = statut == "envoye_lecteurs" and bool(non_relus)
             st.toast("Flash mis à jour")
             st.rerun()
+    section_reecriture(f, signaux, retours)
+
     if st.session_state.pop("avertir_relecture", False) or (f["statut"] == "envoye_lecteurs" and non_relus):
         st.warning("Flash envoyé alors que des signaux « À agir » n'ont pas de relecteur : signal(aux) "
                    + ", ".join(str(n) for n in non_relus) + ". Renseignez « Relu par » si un expert les a relus.")
+
+
+def declencher_reecriture(edition_id: int) -> tuple[bool, str]:
+    """Lance l'action GitHub « Flash veille » en mode reecrire. Le jeton n'a besoin que du droit Actions (écriture)."""
+    import requests
+
+    jeton = st.secrets.get("GITHUB_TOKEN_FLASH", "")
+    if not jeton:
+        return False, "secret GITHUB_TOKEN_FLASH absent"
+    depot = st.secrets.get("GITHUB_DEPOT", "jaouadamaichan-collab/flash-veille")
+    r = requests.post(
+        f"https://api.github.com/repos/{depot}/actions/workflows/flash.yml/dispatches",
+        headers={"Authorization": f"Bearer {jeton}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        json={"ref": "main", "inputs": {"mode": "reecrire", "edition": str(edition_id), "sans_mail": False}},
+        timeout=20,
+    )
+    if r.status_code == 204:
+        return True, ""
+    return False, f"GitHub a répondu {r.status_code} : {r.text[:200]}"
+
+
+def section_reecriture(f: dict, signaux: list[dict], retours: dict) -> None:
+    st.subheader("Réécrire le brouillon avec mes retours")
+    n = sum(1 for s in signaux if s["id"] in retours)
+    st.caption("L'agent refait le choix et la rédaction de ce flash en appliquant vos retours, sans refaire la recherche "
+               "(environ 0,50 $). Vous recevez la version suivante par mail en 2 à 3 minutes, et elle apparaît dans la liste ci-dessus.")
+    if n == 0:
+        st.markdown("<span class='meta'>Notez au moins un signal pour pouvoir réécrire le brouillon.</span>", unsafe_allow_html=True)
+        return
+    deja = st.session_state.get("reecriture_demandee") == f["id"]
+    if st.button(f"Réécrire avec mes {n} retour(s)", type="primary", disabled=deja, key=f"reecrire_{f['id']}"):
+        ok, erreur = declencher_reecriture(f["id"])
+        if ok:
+            st.session_state["reecriture_demandee"] = f["id"]
+            st.rerun()
+        else:
+            st.error(f"La réécriture n'a pas pu être lancée ({erreur}). Vous pouvez la lancer depuis GitHub : "
+                     f"Actions → Flash veille → Run workflow, mode « reecrire », édition {f['id']}.")
+    if deja:
+        st.success("Demande envoyée : la nouvelle version arrive par mail dans 2 à 3 minutes. "
+                   "Rechargez la page pour la voir dans la liste.")
 
 
 # ---------------------------------------------------------------- Sources

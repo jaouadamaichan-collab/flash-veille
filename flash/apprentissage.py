@@ -106,3 +106,26 @@ def proposer_lecons(claude, modele: str, retours: list[dict], deja: list[dict]) 
     texte, _ = claude.appeler(modele, SYSTEME_LECONS, message, max_tokens=2000)
     lecons = extraire_json(texte).get("lecons", [])
     return [l for l in lecons if isinstance(l, dict) and (l.get("texte") or "").strip()][:3]
+
+
+def retours_du_brouillon(signaux: list[dict], retours: dict[int, dict]) -> str:
+    """Retours du pilote sur chaque signal d'un brouillon, numérotés comme les candidats de la réécriture."""
+    lignes = []
+    for i, s in enumerate(signaux):
+        r = retours.get(s["id"])
+        etat = f"retenu en {s['niveau']}" if s["retenu"] else "écarté"
+        if not r:
+            lignes.append(f"- candidat {i} « {s['titre']} » ({etat}) : pas de retour")
+            continue
+        verdict = {"utile": "UTILE", "pas_utile": "PAS UTILE", "aurait_du_figurer": "AURAIT DÛ FIGURER"}[r["verdict"]]
+        morceaux = [verdict]
+        if r.get("niveau_corrige") and r["niveau_corrige"] != s.get("niveau"):
+            morceaux.append(f"niveau attendu : {r['niveau_corrige']}")
+        if r.get("programme_corrige"):
+            morceaux.append(f"programme attendu : {r['programme_corrige']}")
+        if r.get("action_pertinente") is False:
+            morceaux.append("action proposée non pertinente")
+        if r.get("commentaire"):
+            morceaux.append(f"commentaire : « {r['commentaire'].strip()[:400]} »")
+        lignes.append(f"- candidat {i} « {s['titre']} » ({etat}) : " + " ; ".join(morceaux))
+    return "\n".join(lignes)

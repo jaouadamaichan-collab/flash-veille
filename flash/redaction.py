@@ -55,9 +55,16 @@ SORTIE : un unique bloc ```json``` :
 }}"""
 
 
-def message(candidats: list[dict], a_venir: list[dict], historique: list[dict]) -> str:
+def message(candidats: list[dict], a_venir: list[dict], historique: list[dict], retours_brouillon: str = "") -> str:
     deja = "\n".join(f"- {h['titre']}" for h in historique[:40]) or "- (aucun)"
+    reecriture = (
+        "RÉÉCRITURE : le pilote a relu un premier brouillon de ce flash et l'a noté. Ses retours ci-dessous priment sur "
+        "le premier choix : retire ou rétrograde ce qu'il juge pas utile, applique ses corrections de niveau et de "
+        "programme, intègre ce qu'il dit avoir manqué, reformule les actions jugées non pertinentes. Les règles "
+        "(sources, deux sources pour « À agir ») restent obligatoires.\n" + retours_brouillon + "\n\n"
+    ) if retours_brouillon else ""
     return (
+        reecriture +
         "CANDIDATS VÉRIFIÉS (sources contrôlées, dans la période) :\n"
         + json.dumps([{"candidat": i, **c} for i, c in enumerate(candidats)], ensure_ascii=False, indent=1)
         + "\n\nÉCHÉANCES REPÉRÉES :\n"
@@ -69,11 +76,11 @@ def message(candidats: list[dict], a_venir: list[dict], historique: list[dict]) 
 
 
 def lancer(claude, cfg: Config, periode: Periode, candidats: list[dict], a_venir: list[dict],
-           historique: list[dict], apprentissage: str) -> dict:
+           historique: list[dict], apprentissage: str, retours_brouillon: str = "") -> dict:
     from .llm import extraire_json
 
     texte, _ = claude.appeler(
         cfg.modeles["redaction"], systeme(cfg, periode, apprentissage),
-        message(candidats, a_venir, historique), max_tokens=12000,
+        message(candidats, a_venir, historique, retours_brouillon), max_tokens=12000,
     )
     return extraire_json(texte)

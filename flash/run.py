@@ -6,6 +6,8 @@
                du flash précédent sont notés, envoie un rappel au pilote.
 - force      : produit le flash de la période qui se termine au dernier mardi de collecte.
 - test       : produit un flash n° 00 sur les 14 jours précédents, marqué TEST, sans l'enregistrer comme flash publié.
+- reecrire   : --edition ID ; refait le choix et la rédaction d'un brouillon avec les retours du pilote,
+               sans nouvelle recherche, et envoie la version suivante (v2, v3…).
 """
 
 from __future__ import annotations
@@ -96,8 +98,102 @@ def rappeler(cfg: Config, jour: date, sans_mail: bool) -> int:
     return 0
 
 
-def executer(mode: str, jour: date, sans_mail: bool) -> int:
+def candidats_depuis(signaux: list[dict]) -> list[dict]:
+    """Les signaux enregistrés d'un brouillon (retenus et écartés) redeviennent les candidats de la réécriture."""
+    candidats = []
+    for s in signaux:
+        faits = (s.get("texte") or "").split("\n[Écarté par l'agent")[0].strip()
+        candidats.append({"titre": s["titre"], "faits": faits, "programme": s.get("programme_code") or "hors programme",
+                          "niveau_propose_v1": s.get("niveau") or "non retenu", "sources": s.get("sources") or []})
+    return candidats
+
+
+def reecrire(cfg: Config, edition_id: int, sans_mail: bool) -> int:
+    base = Base(connecter(env("SUPABASE_URL"), env("SUPABASE_SERVICE_KEY")))
+    origine = base.edition(edition_id)
+    if origine is None:
+        raise RuntimeError(f"Édition {edition_id} introuvable")
+    signaux = base.signaux_edition(edition_id)
+    retours = base.retours_signaux([s["id"] for s in signaux])
+    test = origine["mode"] == "test"
+    debut, fin = date.fromisoformat(origine["periode_debut"]), date.fromisoformat(origine["periode_fin"])
+    envoi = date.fromisoformat(origine["envoi_prevu"])
+    periode = calendrier.Periode(numero=origine["numero"], debut=debut, fin=fin, envoi=envoi,
+                                 prochain_envoi=envoi + timedelta(days=cfg.periode_jours))
+    ex_id = base.debut_execution("reecrire")
+    compteur = Compteur(budget=float(cfg.limites["budget_dollars_par_flash"]))
+    expediteur, mdp = env("GMAIL_EXPEDITEUR", not sans_mail), env("GMAIL_MOT_DE_PASSE", not sans_mail)
+    destinataire = env("GMAIL_DESTINATAIRE", False) or cfg.adresse_pilote
+    mail.verifier_destinataire(destinataire, cfg.adresse_pilote)
+    nouvelle_id = None
+    try:
+        if not retours:
+            raise RuntimeError("aucun retour n'a été saisi sur ce brouillon : rien à réécrire")
+        version, contenu = base.parametres_courants()
+        cfg = cfg.avec_parametres(contenu)
+        numero_version = base.prochaine_version(origine["numero"], origine["mode"])
+        print(f"Réécriture du flash n° {periode.numero:02d} v{origine.get('version') or 1} → v{numero_version} : "
+              f"{len(retours)} retour(s) sur {len(signaux)} signaux et candidats")
+        claude = Claude(env("ANTHROPIC_API_KEY"), compteur)
+        noms_interdits = [n.strip() for n in env("NOMS_INTERDITS", False).split(",") if n.strip()]
+        avis = base.sources_avis()
+        contexte = apprentissage.contexte(base.consignes_actives(cfg.theme_code), base.lecons("validee", cfg.theme_code),
+                                          base.retours(cfg.theme_code), avis)
+        exclus = set(apprentissage.domaines_exclus(avis))
+        candidats = candidats_depuis(signaux)
+        for c in candidats:  # une source exclue depuis le premier brouillon est retirée
+            c["sources"] = [x for x in c["sources"] if exa.domaine(x.get("url", "")) not in exclus]
+        problemes = [f"Version {numero_version} réécrite avec vos {len(retours)} retour(s) sur la version {origine.get('version') or 1}, sans nouvelle recherche"]
+        rediges = redaction.lancer(claude, cfg, periode, candidats, origine.get("a_venir") or [],
+                                   base.historique(sauf_numero=origine["numero"]), contexte,
+                                   apprentissage.retours_du_brouillon(signaux, retours))
+        flash, pb = controles.verifier_flash(rediges, cfg, periode, [c for c in candidats if c["sources"]], noms_interdits)
+        problemes += pb
+        contenu_word = gabarit.construire(flash, cfg, periode, test=test)
+        nom = gabarit.nom_fichier(cfg, periode, test=test, version=numero_version)
+        SORTIE.mkdir(exist_ok=True)
+        (SORTIE / nom).write_bytes(contenu_word)
+        nouvelle_id = base.enregistrer_flash({
+            "numero": periode.numero, "version": numero_version, "version_de": edition_id, "mode": origine["mode"],
+            "theme": origine["theme"], "theme_code": origine["theme_code"], "parametres_version": version,
+            "periode_debut": origine["periode_debut"], "periode_fin": origine["periode_fin"], "envoi_prevu": origine["envoi_prevu"],
+            "diffusion": flash["diffusion"], "a_la_une": flash["a_la_une"], "a_venir": flash["a_venir"], "problemes": problemes,
+            "usage": compteur.resume(), "cout_estime": compteur.cout, "nom_fichier": nom,
+        })
+        base.enregistrer_signaux(nouvelle_id, lignes_signaux(flash, [c for c in candidats if c["sources"]], rediges, origine["theme_code"]))
+        sujet = (f"{'TEST – ' if test else ''}Flash veille – {cfg.nom_theme_court} – n° {periode.numero:02d} – "
+                 f"{periode.envoi:%d/%m/%Y} (brouillon v{numero_version})")
+        corps = mail.corps_brouillon(periode, flash, problemes, compteur.cout, env("URL_APP_RETOURS", False), test)
+        print(corps)
+        print("Usage :", compteur.resume())
+        if not sans_mail:
+            mail.envoyer(expediteur, mdp, destinataire, cfg.adresse_pilote, sujet, corps, (nom, contenu_word))
+            print(f"Brouillon v{numero_version} envoyé à {destinataire}")
+        base.fin_execution(ex_id, "ok", "; ".join(problemes)[:2000], nouvelle_id, compteur.cout)
+        return 0
+    except Exception as e:
+        detail = f"{type(e).__name__} : {e}"
+        traceback.print_exc()
+        if nouvelle_id is not None:
+            base.supprimer_edition(nouvelle_id)
+        base.fin_execution(ex_id, "echec", detail, None, compteur.cout)
+        if not sans_mail and expediteur and mdp:
+            try:
+                mail.envoyer(expediteur, mdp, destinataire, cfg.adresse_pilote,
+                             f"Flash veille : échec de la réécriture du flash n° {periode.numero:02d}",
+                             f"La réécriture du flash n° {periode.numero:02d} avec vos retours n'a pas abouti.\n"
+                             f"Cause : {detail[:500]}\nCoût engagé : {compteur.cout:.2f} $.\n")
+            except Exception:
+                traceback.print_exc()
+        return 1
+
+
+def executer(mode: str, jour: date, sans_mail: bool, edition: int | None = None) -> int:
     cfg = Config.charger()
+    if mode == "reecrire":
+        if not edition:
+            raise SystemExit("Le mode reecrire demande --edition (identifiant affiché dans l'app)")
+        return reecrire(cfg, edition, sans_mail)
     jour = jour or calendrier.aujourdhui(cfg.fuseau)
     if mode == "rappel":
         return rappeler(cfg, jour, sans_mail)
@@ -222,11 +318,12 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Agent Flash veille RDI")
-    p.add_argument("--mode", choices=["auto", "rattrapage", "rappel", "test", "force"], default="auto")
+    p.add_argument("--mode", choices=["auto", "rattrapage", "rappel", "test", "force", "reecrire"], default="auto")
+    p.add_argument("--edition", type=int, default=None, help="mode reecrire : identifiant du brouillon à réécrire")
     p.add_argument("--sans-mail", action="store_true", help="produit le Word sans l'envoyer")
     p.add_argument("--date", type=date.fromisoformat, default=None, help="simuler un autre jour (AAAA-MM-JJ)")
     a = p.parse_args(argv)
-    return executer(a.mode, a.date, a.sans_mail)
+    return executer(a.mode, a.date, a.sans_mail, a.edition)
 
 
 if __name__ == "__main__":

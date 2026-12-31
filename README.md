@@ -95,6 +95,23 @@ L'app gère aussi :
 
 Rien n'est réentraîné : l'agent est guidé par vos retours. Les règles de la veille restent au-dessus de vos préférences : sources vérifiées, deux sources pour « À agir », aucune donnée confidentielle, envoi au seul pilote.
 
+## Réécrire un brouillon avec vos retours
+
+Après avoir noté un brouillon, le bouton **« Réécrire avec mes retours »**, en bas de l'onglet *Noter un flash*, relance l'agent sur ce flash :
+- l'agent ne refait **pas** la recherche. Il reprend les signaux et les candidats écartés de ce brouillon, et refait seulement le choix et la rédaction en appliquant vos retours ;
+- vous recevez la version suivante par mail en 2 à 3 minutes (« brouillon v2 », puis v3…), et elle apparaît dans la liste des flashs, où vous pouvez la noter à son tour ;
+- le coût est d'environ 0,50 $ (estimation) ;
+- les règles restent les mêmes : sources vérifiées, deux sources pour « À agir », envoi au seul pilote.
+
+Le bouton a besoin d'un jeton GitHub, rangé dans les secrets de l'app Streamlit :
+1. GitHub → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → *Generate new token*.
+2. *Repository access* : *Only select repositories* → `flash-veille`. *Permissions* : **Actions : Read and write**, rien d'autre.
+3. Copier le jeton dans les secrets Streamlit : `GITHUB_TOKEN_FLASH = "github_pat_…"`.
+
+Sans jeton, la réécriture se lance à la main : *Actions → Flash veille → Run workflow*, mode `reecrire`, avec l'identifiant de l'édition indiqué par l'app.
+
+**Si `sql/schema.sql` a été exécuté avant le 31/12/2026 après-midi**, exécuter une fois `sql/migration_2026-12-31_versions.sql` dans le SQL Editor : elle ajoute les numéros de version.
+
 ## Modifier la veille
 
 **Dans l'app, onglet *Paramètres*** :

@@ -14,6 +14,8 @@ create table if not exists flash_parametres (
 create table if not exists flash_editions (
   id                   bigint generated always as identity primary key,
   numero               int not null,
+  version              int not null default 1,        -- 2, 3… : brouillon réécrit avec les retours du pilote
+  version_de           bigint references flash_editions (id) on delete set null,
   mode                 text not null default 'normal' check (mode in ('normal', 'test')),
   theme                text not null,
   theme_code           text not null,
@@ -36,7 +38,7 @@ create table if not exists flash_editions (
   envoye_le            date,
   cree_le              timestamptz not null default now()
 );
-create unique index if not exists flash_editions_numero_normal on flash_editions (numero) where mode = 'normal';
+create unique index if not exists flash_editions_numero_version_normal on flash_editions (numero, version) where mode = 'normal';
 
 create table if not exists flash_signaux (
   id               bigint generated always as identity primary key,

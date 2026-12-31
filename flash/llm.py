@@ -126,26 +126,36 @@ class Claude:
         self.compteur = compteur
 
     def appeler(self, modele: str, systeme: str, message: str, outils: list | None = None,
-                max_tokens: int = 16000, continuations_max: int = 10) -> tuple[str, set[str]]:
-        """Renvoie le texte final et l'ensemble des URL vues dans les résultats d'outils."""
+                max_tokens: int = 16000, continuations_max: int = 10, plafond: float | None = None) -> tuple[str, set[str]]:
+        """Renvoie le texte final et l'ensemble des URL vues dans les résultats d'outils.
+
+        plafond : coût cumulé (en $) au-delà duquel, si le modèle est encore en train de chercher (pause_turn),
+        on lui demande de conclure sans nouvel outil plutôt que de perdre le travail déjà fait.
+        """
         messages: list[dict] = [{"role": "user", "content": message}]
         tout_contenu: list[dict] = []
+        finaliser = False
         for _ in range(continuations_max + 1):
             kwargs = dict(model=modele, max_tokens=max_tokens, system=systeme, messages=messages)
             if outils:
                 kwargs["tools"] = outils
+                if finaliser:
+                    kwargs["tool_choice"] = {"type": "none"}
             reponse = self.client.messages.create(**kwargs)
             self.compteur.ajouter(modele, reponse.usage)
             contenu = [b.model_dump(exclude_none=True) if hasattr(b, "model_dump") else b for b in reponse.content]
             tout_contenu.extend(contenu)
-            if reponse.stop_reason != "pause_turn":
+            if reponse.stop_reason != "pause_turn" or finaliser:
                 break
-            self.compteur.verifier()
             # Reprise du tour : renvoyer le message de l'assistant tel quel
             if messages[-1]["role"] == "assistant":
                 messages[-1] = {"role": "assistant", "content": messages[-1]["content"] + contenu}
             else:
                 messages.append({"role": "assistant", "content": contenu})
+            if plafond is not None and self.compteur.cout >= plafond:
+                finaliser = True
+                messages.append({"role": "user", "content": "Budget de recherche atteint : n'utilise plus aucun outil "
+                                 "et rends maintenant le bloc JSON demandé avec ce que tu as déjà trouvé."})
         urls = urls_dans([b for b in tout_contenu if b.get("type") != "text"])
         # Les citations des blocs de texte pointent elles aussi vers des pages réellement consultées
         urls |= urls_dans([b.get("citations", []) for b in tout_contenu if b.get("type") == "text"])

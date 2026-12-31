@@ -151,12 +151,14 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
             problemes += pb
         else:
             problemes.append("Exa non configuré (secret EXA_API_KEY absent) : recherche Claude seule")
-        brut, urls_vues = recherche.lancer(claude, cfg, periode, resultats_exa, contexte, exclus)
+        budget_recherche = float(cfg.limites["budget_dollars_par_flash"]) * float(cfg.limites.get("part_recherche", 0.75)) - compteur.cout
+        brut, urls_vues = recherche.lancer(claude, cfg, periode, resultats_exa, contexte, exclus, budget_recherche)
         problemes += [str(p) for p in brut.get("problemes", [])][:5]
         candidats, pb = controles.filtrer_candidats(brut["candidats"], periode, urls_vues, noms_interdits, exclus, historique)
         problemes += pb
-        print(f"{len(brut['candidats'])} candidats remontés, {len(candidats)} après contrôles")
-        compteur.verifier()
+        print(f"{len(brut['candidats'])} candidats remontés, {len(candidats)} après contrôles, coût {compteur.cout:.2f} $")
+        if compteur.cout > compteur.budget:
+            problemes.append(f"Budget dépassé pendant la recherche ({compteur.cout:.2f} $ pour {compteur.budget:.0f} $ prévus)")
 
         # Étape 2 : rédaction, puis contrôles
         rediges = redaction.lancer(claude, cfg, periode, candidats, brut.get("a_venir", []), historique, contexte) if candidats else {}
@@ -185,6 +187,7 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
             notation = f"flash n° {precedent['numero']:02d} : {notes} signal(aux) noté(s) sur {total}"
         corps = mail.corps_brouillon(periode, flash, problemes, compteur.cout, env("URL_APP_RETOURS", False), test, notation)
         print(corps)
+        print("Usage :", compteur.resume())
         if not sans_mail:
             mail.envoyer(expediteur, mdp, destinataire, cfg.adresse_pilote, sujet, corps, (nom, contenu))
             print(f"Brouillon envoyé à {destinataire}")

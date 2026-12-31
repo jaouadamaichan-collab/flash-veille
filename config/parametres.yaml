@@ -1,0 +1,93 @@
+# Paramètres de l'agent Flash veille RDI
+# Seul fichier à modifier d'un flash à l'autre (thème, mots-clés, sources).
+# Toute modification passe par une PR : l'agent lit la version de la branche main.
+
+calendrier:
+  date_reference: 2027-01-12      # mardi de collecte du flash n° 01
+  periode_jours: 14               # du mercredi qui suit la collecte précédente au mardi de collecte inclus
+  fuseau: Europe/Paris
+  # Envoi aux lecteurs : jeudi qui suit le mardi de collecte, à 10 h, par le pilote
+
+pilote:
+  nom: "[Prénom Nom]"
+  adresse: jaouadamaichan@gmail.com   # seule adresse à laquelle l'agent envoie un mail
+  diffusion_par_defaut: Interne
+  lien_flashs_precedents: "[lien vers l'espace commun]"
+
+modeles:
+  recherche: claude-sonnet-5-5    # cherche, lit les pages et les PDF, extrait les faits
+  redaction: claude-opus-5-5      # sélectionne, classe et rédige le flash
+  lecons: claude-sonnet-5-5       # tire les leçons de vos retours
+
+limites:
+  recherches_web: 30              # recherches Claude par flash (10 $ les 1 000)
+  lectures_web: 40                # pages ou PDF lus par flash (gratuit, tokens seuls)
+  requetes_exa: 12                # requêtes Exa par flash (7 $ les 1 000, contenus inclus)
+  tokens_max_par_page: 40000      # coupe les PDF très longs
+  candidats_max: 15               # signaux candidats remontés par la recherche
+  signaux_max: 5                  # signaux retenus dans le flash
+  budget_dollars_par_flash: 8     # arrêt de la recherche au-delà (estimation à partir de l'usage)
+
+programmes:
+  - code: P1
+    intitule: Intégrer les gaz renouvelables
+    perimetre: Biométhane (injection, rebours, épuration, qualité du gaz), préparation des réseaux à l'hydrogène, méthane de synthèse (méthanation, e-méthane)
+  - code: P2
+    intitule: Renforcer la sécurité et réduire les fuites de méthane
+    perimetre: Détection et quantification des fuites, inspection des conduites, nouveaux matériaux, prévention des dommages aux ouvrages
+  - code: P3
+    intitule: Numériser le réseau
+    perimetre: Capteurs, pilotage en temps réel, jumeaux numériques, intelligence artificielle
+  - code: P4
+    intitule: Adapter les usages et la flexibilité
+    perimetre: Systèmes hybrides, efficacité des équipements, compatibilité des équipements avec les nouveaux gaz, gestion des pointes
+  - code: P5
+    intitule: Protéger les clients vulnérables
+    perimetre: Précarité énergétique, accompagnement des clients pendant la transition, sécurité des clients fragiles
+
+# Appréciations internes du pilote : orientent la recherche, ne sont JAMAIS citées comme source.
+reperes_pilote:
+  - "P1 : l'Europe mise d'abord sur le biométhane et prépare ses réseaux à l'hydrogène ; le Japon (Tokyo Gas, Osaka Gas) concentre sa recherche sur le méthane de synthèse."
+  - "P2 : axe de GRDF ; cœur des programmes américains (SoCalGas, NYSEARCH)."
+  - "P3 : Italgas est le plus offensif, avec l'IA au centre de son plan 2026-2032."
+  - "P4 : GRDF, les réseaux britanniques et SoCalGas y travaillent."
+  - "P5 : seuls les réseaux britanniques en font un thème d'innovation à part entière."
+
+theme_actif: C
+
+themes:
+  A:
+    nom: Fuites de méthane
+    programmes: [P2]
+    mots_cles_fr: [fuites de méthane, détection des fuites, quantification des émissions, réseau de distribution de gaz, règlement (UE) 2024/1787, LDAR, réparation sans tranchée]
+    mots_cles_en: [methane leak detection, emission monitoring, methane quantification, gas distribution network, mobile leak detection, drone methane detection, optical gas imaging, EU methane regulation]
+    questions:
+      - Quelles technologies de détection et de quantification sont déployées à grande échelle chez des gestionnaires de distribution européens ?
+      - Quels changements de calendrier ou d'exigences du règlement européen sur le méthane concernent la distribution ?
+    sources_prioritaires: [eur-lex.europa.eu, energy.ec.europa.eu, ecologie.gouv.fr, cre.fr, geode.eu, eurogas.org]
+    exclusions: Amont pétrolier et gazier, sauf technologie transposable à la distribution
+  B:
+    nom: Maintenance prédictive des réseaux
+    programmes: [P2, P3]
+    mots_cles_fr: [maintenance prédictive, intégrité des canalisations, inspection robotisée, jumeau numérique réseau, IA gestion d'actifs]
+    mots_cles_en: [predictive maintenance, pipeline integrity, in-pipe inspection robot, digital twin gas network, AI asset management, failure prediction]
+    questions:
+      - Quels modèles de prédiction de défaillance ont été validés sur des réseaux de distribution, avec quelle précision mesurée ?
+      - Quelles technologies d'inspection deviennent assez peu coûteuses pour un usage à grande échelle ?
+    sources_prioritaires: [openalex.org, cordis.europa.eu]
+    exclusions: Maintenance prédictive d'usines ou de machines tournantes sans lien avec des réseaux
+  C:
+    nom: Injection de gaz verts
+    nom_court: Gaz verts
+    programmes: [P1, P4]
+    mots_cles_fr: [biométhane injection réseau, épuration, odorisation, rebours, mélange hydrogène, méthanation, qualité du gaz]
+    mots_cles_en: [biomethane grid injection, biogas upgrading, reverse flow, hydrogen blending distribution, methanation, power-to-gas, gas quality]
+    questions:
+      - Quelles briques techniques limitent le raccordement de nouveaux sites d'injection, et lesquelles progressent ?
+      - Quels changements réglementaires ou tarifaires (France, UE) modifient le volume d'injection attendu ?
+    acteurs_suivis: [GRDF, GRTgaz, Teréga, Italgas, Snam, Enagás, Gasunie, Fluxys, SGN, Cadent, Northern Gas Networks, Wales & West Utilities, Tokyo Gas, Osaka Gas, SoCalGas, Enbridge Gas]
+    sources_prioritaires: [cre.fr, ecologie.gouv.fr, ademe.fr, energy.ec.europa.eu, eur-lex.europa.eu, cordis.europa.eu, europeanbiogas.eu, france-biomethane.fr, hydrogeneurope.eu, legifrance.gouv.fr]
+    exclusions: Production d'hydrogène sans lien avec les réseaux
+
+# Les noms de startups en discussion avec l'entreprise ne sont PAS écrits ici :
+# ils sont dans le secret GitHub NOMS_INTERDITS (séparés par des virgules). Tout signal qui en cite un est écarté.

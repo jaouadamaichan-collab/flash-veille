@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+sortie/
+.streamlit/secrets.toml
+.env

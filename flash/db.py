@@ -71,11 +71,13 @@ class Base:
         completes = [{**{k: defauts.get(k) for k in colonnes}, **l, "edition_id": flash_id} for l in lignes]
         self.c.table("flash_signaux").insert(completes).execute()
 
-    def historique(self, n_flashs: int = 8) -> list[dict]:
-        """Signaux retenus des derniers flashs normaux non abandonnés (pour ne pas les reproposer)."""
-        f = (self.c.table("flash_editions").select("id").eq("mode", "normal").neq("statut", "abandonne")
-             .order("numero", desc=True).limit(n_flashs).execute().data)
-        ids = [x["id"] for x in f]
+    def historique(self, n_flashs: int = 8, sauf_numero: int | None = None) -> list[dict]:
+        """Signaux retenus des derniers flashs normaux non abandonnés (pour ne pas les reproposer).
+        sauf_numero : flash en cours de réécriture, dont les signaux ne comptent pas comme déjà publiés."""
+        f = (self.c.table("flash_editions").select("id, numero").eq("mode", "normal").neq("statut", "abandonne")
+             .order("numero", desc=True).limit(n_flashs * 3).execute().data)
+        numeros = sorted({x["numero"] for x in f if x["numero"] != sauf_numero}, reverse=True)[:n_flashs]
+        ids = [x["id"] for x in f if x["numero"] in numeros]
         if not ids:
             return []
         r = (self.c.table("flash_signaux").select("titre, sources, publie").in_("edition_id", ids).eq("retenu", True)
@@ -139,11 +141,29 @@ class Base:
 
     # Notation du flash précédent (rappel)
     def derniere_edition(self, avant_numero: int | None = None) -> dict | None:
-        q = self.c.table("flash_editions").select("*").eq("mode", "normal")
-        r = q.order("numero", desc=True).execute().data
+        """Dernière édition normale (dernière version du numéro le plus récent)."""
+        r = self.c.table("flash_editions").select("*").eq("mode", "normal").execute().data
         if avant_numero is not None:
             r = [x for x in r if x["numero"] < avant_numero]
+        r.sort(key=lambda x: (x["numero"], x.get("version") or 1), reverse=True)
         return r[0] if r else None
+
+    # Réécriture d'un brouillon
+    def edition(self, edition_id: int) -> dict | None:
+        r = self.c.table("flash_editions").select("*").eq("id", edition_id).execute().data
+        return r[0] if r else None
+
+    def signaux_edition(self, edition_id: int) -> list[dict]:
+        return self.c.table("flash_signaux").select("*").eq("edition_id", edition_id).order("id").execute().data
+
+    def retours_signaux(self, ids: list[int]) -> dict[int, dict]:
+        if not ids:
+            return {}
+        return {r["signal_id"]: r for r in self.c.table("flash_retours").select("*").in_("signal_id", ids).execute().data}
+
+    def prochaine_version(self, numero: int, mode: str) -> int:
+        r = self.c.table("flash_editions").select("version").eq("numero", numero).eq("mode", mode).execute().data
+        return max((x.get("version") or 1 for x in r), default=0) + 1
 
     def avancement_notation(self, edition_id: int) -> tuple[int, int]:
         """(signaux retenus notés, signaux retenus) pour une édition."""

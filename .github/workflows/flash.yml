@@ -11,8 +11,12 @@ on:
       mode:
         description: "test : flash n° 00 sur les 14 derniers jours · force : refaire le dernier flash manquant · auto / rattrapage / rappel : comme le calendrier"
         type: choice
-        options: [test, force, auto, rattrapage, rappel]
+        options: [test, force, auto, rattrapage, rappel, reecrire]
         default: test
+      edition:
+        description: "Mode reecrire seulement : identifiant du brouillon à réécrire (affiché dans l'app)"
+        type: string
+        default: ""
       sans_mail:
         description: "Produire le Word sans l'envoyer (téléchargeable dans les artefacts)"
         type: boolean
@@ -47,6 +51,7 @@ jobs:
           GMAIL_DESTINATAIRE:   ${{ secrets.GMAIL_DESTINATAIRE }}
           URL_APP_RETOURS:      ${{ secrets.URL_APP_RETOURS }}
           NOMS_INTERDITS:       ${{ secrets.NOMS_INTERDITS }}
+          EDITION:              ${{ inputs.edition }}
         run: |
           case "${{ github.event.schedule }}" in
             "45 18 * * 2") MODE=auto ;;
@@ -55,6 +60,10 @@ jobs:
             *)             MODE="${{ inputs.mode }}" ;;
           esac
           ARGS="--mode $MODE"
+          if [ -n "$EDITION" ]; then
+            case "$EDITION" in *[!0-9]*) echo "Identifiant d'édition invalide : $EDITION"; exit 1 ;; esac
+            ARGS="$ARGS --edition $EDITION"
+          fi
           if [ "${{ inputs.sans_mail }}" = "true" ]; then ARGS="$ARGS --sans-mail"; fi
           python -m flash.run $ARGS
       - name: Garder le Word 90 jours

@@ -324,3 +324,66 @@ def test_date_de_source_mal_formee_normalisee():
     redige["signaux"][2]["sources"][0]["date"] = "janvier 2027"
     flash, _ = controles.verifier_flash(redige, Config.charger(), PERIODE, candidats, [])
     assert flash["signaux"][2]["sources"][0]["date"] == "2027-01-07"  # reprise de la date vérifiée du candidat
+
+
+# ---------------------------------------------------------------- Réécriture avec les retours du pilote
+
+def _noter(faux, edition_id):
+    sig = [s for s in faux.tables["flash_signaux"] if s["edition_id"] == edition_id]
+    retenus = [s for s in sig if s["retenu"]]
+    faux.table("flash_retours").insert({"signal_id": retenus[0]["id"], "verdict": "utile", "commentaire": "Micro-chromatographes : très pertinent"}).execute()
+    faux.table("flash_retours").insert({"signal_id": retenus[2]["id"], "verdict": "pas_utile", "niveau_corrige": "Pour info",
+                                        "commentaire": "Trop général"}).execute()
+    return sig
+
+
+def test_reecriture_sans_nouvelle_recherche(env):
+    faux, envoyes, sortie = env
+    run.executer("auto", date(2027, 1, 12), False)
+    v1 = faux.tables["flash_editions"][0]
+    _noter(faux, v1["id"])
+    captures = []
+    orig = FauxClaude.appeler
+
+    def espion(self, *a, **k):
+        captures.append((*a, k.get("outils")))
+        return orig(self, *a, **k)
+
+    FauxClaude.appeler = espion
+    try:
+        assert run.executer("reecrire", None, False, edition=v1["id"]) == 0
+    finally:
+        FauxClaude.appeler = orig
+    assert all(c[3] is None for c in captures)  # aucun outil web : pas de nouvelle recherche
+    redaction = next(c for c in captures if "rédacteur" in c[1])
+    assert "RÉÉCRITURE" in redaction[2] and "Micro-chromatographes : très pertinent" in redaction[2] and "Trop général" in redaction[2]
+    assert "Italgas met en service" not in redaction[2].split("DÉJÀ PUBLIÉS")[1]  # ses propres signaux ne comptent pas comme publiés
+    v2 = faux.tables["flash_editions"][1]
+    assert (v2["numero"], v2["version"], v2["version_de"], v2["mode"]) == (1, 2, v1["id"], "normal")
+    assert v2["nom_fichier"].endswith("(brouillon v2).docx") and (sortie / v2["nom_fichier"]).exists()
+    assert envoyes[-1][4].endswith("(brouillon v2)") and envoyes[-1][2] == "jaouadamaichan@gmail.com"
+    assert any("réécrite avec vos 2 retour(s)" in p for p in v2["problemes"])
+    # Le rappel et le mail suivant regardent la dernière version
+    assert db.Base(faux).derniere_edition()["id"] == v2["id"]
+    _noter(faux, v2["id"])
+    assert run.executer("reecrire", None, True, edition=v2["id"]) == 0
+    assert faux.tables["flash_editions"][2]["version"] == 3
+
+
+def test_reecriture_sans_retour_refusee(env):
+    faux, envoyes, _ = env
+    run.executer("test", date(2027, 1, 13), False)
+    e = faux.tables["flash_editions"][0]
+    assert run.executer("reecrire", None, False, edition=e["id"]) == 1
+    assert "échec de la réécriture" in envoyes[-1][4]
+    assert len(faux.tables["flash_editions"]) == 1
+
+
+def test_reecriture_d_un_test_reste_un_test(env):
+    faux, envoyes, _ = env
+    run.executer("test", date(2027, 1, 13), False)
+    e = faux.tables["flash_editions"][0]
+    _noter(faux, e["id"])
+    assert run.executer("reecrire", None, False, edition=e["id"]) == 0
+    v2 = faux.tables["flash_editions"][1]
+    assert v2["mode"] == "test" and v2["nom_fichier"].endswith("(TEST v2).docx") and envoyes[-1][4].startswith("TEST – ")

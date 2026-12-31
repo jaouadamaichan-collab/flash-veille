@@ -199,6 +199,7 @@ def construire(flash: dict, cfg: Config, periode: Periode, test: bool = False) -
     return sortie.getvalue()
 
 
-def nom_fichier(cfg: Config, periode: Periode, test: bool = False) -> str:
+def nom_fichier(cfg: Config, periode: Periode, test: bool = False, version: int = 1) -> str:
     base = f"Flash veille – {cfg.nom_theme_court} – n° {periode.numero:02d} – {periode.envoi:%d-%m-%Y}"
-    return base + (" (TEST).docx" if test else " (brouillon).docx")
+    v = f" v{version}" if version > 1 else ""
+    return base + (f" (TEST{v}).docx" if test else f" (brouillon{v}).docx")

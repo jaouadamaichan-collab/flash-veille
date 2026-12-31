@@ -150,3 +150,35 @@ def test_enregistrer_un_retour_garde_le_meme_flash(faux):
     assert len(boutons()) == 3
     boutons()[1].click().run()
     assert len(faux.tables["flash_retours"]) == 2
+
+
+def test_bouton_reecrire(faux, monkeypatch):
+    import requests
+
+    appels = []
+
+    def post(url, headers, json, timeout):
+        appels.append((url, json, headers))
+        return type("R", (), {"status_code": 204, "text": ""})()
+
+    monkeypatch.setattr(requests, "post", post)
+    at = connecte()
+    assert not any(b.label.startswith("Réécrire avec") for b in at.button)  # aucun retour encore
+    next(b for b in at.button if b.label == "Enregistrer ce retour").click().run()
+    at.secrets["GITHUB_TOKEN_FLASH"] = "jeton"
+    at.run()
+    next(b for b in at.button if b.label == "Réécrire avec mes 1 retour(s)").click().run()
+    assert not at.exception
+    url, corps, entetes = appels[0]
+    assert url.endswith("/repos/jaouadamaichan-collab/flash-veille/actions/workflows/flash.yml/dispatches")
+    edition = faux.tables["flash_editions"][0]["id"]
+    assert corps == {"ref": "main", "inputs": {"mode": "reecrire", "edition": str(edition), "sans_mail": False}}
+    assert entetes["Authorization"] == "Bearer jeton"
+    assert any("Demande envoyée" in s.value for s in at.success)
+
+
+def test_bouton_reecrire_sans_jeton(faux):
+    at = connecte()
+    next(b for b in at.button if b.label == "Enregistrer ce retour").click().run()
+    next(b for b in at.button if b.label.startswith("Réécrire avec")).click().run()
+    assert any("GITHUB_TOKEN_FLASH" in e.value and "mode « reecrire »" in e.value for e in at.error)

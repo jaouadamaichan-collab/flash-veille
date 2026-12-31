@@ -141,7 +141,7 @@ class FauxSupabase:
         self.defauts = {
             "flash_editions": {"statut": "brouillon", "problemes": [], "a_venir": [], "envoye_le": None, "note_globale": None,
                                "commentaire": None, "cree_le": "2027-01-12T18:50:00+00:00", "cout_estime": 0,
-                               "votes_oui": None, "votes_non": None},
+                               "votes_oui": None, "votes_non": None, "version": 1, "version_de": None},
             "flash_signaux": {"publie": None, "a_la_une": False, "rang": None, "niveau": None, "action": None, "relu_par": None,
                               "etiquette": None, "domaine": None, "horizon": None, "programme": None, "programme_code": None},
             "flash_retours": {"maj_le": "2027-01-13T08:00:00+00:00", "niveau_corrige": None, "programme_corrige": None,

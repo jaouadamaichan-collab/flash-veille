@@ -12,7 +12,7 @@ Tes fichiers de référence sont dans la boîte Gmail du pilote (connecteur Gmai
 - les mails dont l'objet commence par « Flash veille – » (sans « Brouillon ») : les flashs validés et envoyés, qui forment l'historique ;
 - les mails dont l'objet commence par « Export » : les exports des plateformes de sourcing et de veille.
 
-Si le mail « Référentiel Flash veille » est introuvable, ou si une de ses pièces jointes ne s'ouvre pas, arrête-toi. N'envoie rien et termine en écrivant « Référentiel introuvable ».
+Pour le trouver, cherche dans Gmail : subject:"Référentiel Flash veille", et prends le plus récent. S'il est introuvable, ou si une de ses pièces jointes ne s'ouvre pas, arrête-toi. N'envoie aucun brouillon, mais envoie au pilote un mail « Flash veille : arrêt » qui explique à quelle étape et pourquoi.
 
 Les huit règles permanentes de « Instructions_projet » s'appliquent à toute l'exécution.
 
@@ -116,12 +116,13 @@ Si tu trouves moins de 3 signaux solides, produis quand même un brouillon court
 
 Envoie un seul mail avec le connecteur Gmail, le brouillon Word en pièce jointe, à l'adresse indiquée dans « Parametres_veille » et à aucune autre.
 - Objet : « Brouillon Flash veille n° [XX] – [thème] – à valider avant jeudi 10 h »
-- Corps, 5 lignes au plus :
+- Corps, 6 lignes au plus :
   - nombre de signaux retenus, par niveau ;
   - proposition pour « À la une » ;
   - nombre de points à vérifier ;
   - signaux « À agir » à faire relire par un expert ;
   - mention « période calme » le cas échéant.
+  - problèmes rencontrés (document illisible, source inaccessible, export manquant…), ou « Aucun problème ».
 
 Si la pièce jointe ne peut pas être ajoutée, envoie le même mail avec le contenu complet du brouillon dans le corps, et écris en première ligne « Pièce jointe impossible : brouillon dans le corps du mail ».
 

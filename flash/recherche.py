@@ -7,6 +7,20 @@ import json
 from .calendrier import Periode
 from .config import Config
 
+# La recherche est découpée en volets courts : dans une longue requête, Claude relit à chaque outil tout ce
+# qu'il a déjà accumulé, et le coût croît bien plus vite que le nombre de pages lues.
+VOLETS = [
+    ("France et Union européenne : réglementation, tarifs, appels à projets",
+     "Cherche d'abord sur les sources prioritaires (régulateur, ministère, Commission, Journal officiel, ADEME, CORDIS) "
+     "et la presse spécialisée française et européenne."),
+    ("Europe : gestionnaires de réseau, industriels et projets techniques",
+     "Couvre les gestionnaires de réseau européens (France, Italie, Espagne, Benelux, Allemagne, Royaume-Uni), "
+     "leurs communiqués, les associations de la filière et les projets de recherche."),
+    ("Amérique du Nord et Asie",
+     "Couvre les distributeurs et la recherche d'Amérique du Nord (États-Unis, Canada) et d'Asie (Japon, Corée, Chine), "
+     "dans leur langue si besoin."),
+]
+
 OUTILS_VERSION_RECHERCHE = "web_search_20260318"
 OUTILS_VERSION_LECTURE = "web_fetch_20260318"
 
@@ -27,7 +41,7 @@ def outils(cfg: Config, domaines_exclus: list[str]) -> list[dict]:
     return [recherche, lecture]
 
 
-def systeme(cfg: Config, periode: Periode, apprentissage: str) -> str:
+def systeme(cfg: Config, periode: Periode, apprentissage: str, volet: tuple[str, str] | None = None) -> str:
     t = cfg.theme
     programmes = "\n".join(f"- {p['code']} « {p['intitule']} » : {p['perimetre']}" for p in cfg.programmes)
     reperes = "\n".join(f"- {r}" for r in cfg.brut.get("reperes_pilote", []))
@@ -53,9 +67,11 @@ EXCLUSIONS : {t['exclusions']}
 
 {apprentissage}
 
+{f"VOLET DE CETTE RECHERCHE : {volet[0]}. {volet[1]} Les autres volets sont traités à part : ne t'y disperse pas." if volet else ""}
+
 MÉTHODE :
-1. Pars des résultats Exa fournis, puis complète par tes propres recherches (français, anglais, et la langue des acteurs suivis),
-   en couvrant l'Europe, l'Amérique du Nord et l'Asie, et les sources prioritaires.
+1. Pars des résultats Exa fournis qui relèvent de ce volet, puis complète par tes propres recherches (français, anglais,
+   et la langue des acteurs suivis). Économise les outils : quelques recherches ciblées, puis lis seulement les sources prometteuses.
 2. Pour chaque piste prometteuse, LIS la source primaire (communiqué de l'émetteur, délibération, texte officiel, article scientifique).
    Les PDF se lisent avec l'outil de lecture. Si un PDF est illisible, cherche la page HTML, le communiqué ou le Journal officiel.
 3. Cherche une deuxième source indépendante pour tout fait qui pourrait appeler une action.
@@ -85,7 +101,7 @@ SORTIE : termine ta réponse par un unique bloc ```json``` de la forme
   "a_venir": [{{"date": "AAAA-MM-JJ", "evenement": "…", "url": "https://…"}}],
   "problemes": ["source inaccessible, PDF illisible, etc."]
 }}
-Au plus {cfg.limites['candidats_max']} candidats, les plus importants d'abord."""
+Au plus {max(3, cfg.limites['candidats_max'] // len(VOLETS))} candidats, les plus importants d'abord."""
 
 
 def message(resultats_exa: list[dict], periode: Periode) -> str:
@@ -104,21 +120,55 @@ def message(resultats_exa: list[dict], periode: Periode) -> str:
     return "\n".join(lignes)
 
 
+def fusionner(sorties: list[dict]) -> dict:
+    """Réunit les volets en écartant les candidats qui partagent une source."""
+    candidats, vues = [], set()
+    for sortie in sorties:
+        for c in sortie.get("candidats", []):
+            urls = {(x.get("url") or "").rstrip("/") for x in c.get("sources") or []}
+            if urls & vues:
+                continue
+            vues |= urls
+            candidats.append(c)
+    return {
+        "candidats": candidats,
+        "a_venir": [e for s in sorties for e in s.get("a_venir", [])],
+        "problemes": [p for s in sorties for p in s.get("problemes", [])],
+    }
+
+
 def lancer(claude, cfg: Config, periode: Periode, resultats_exa: list[dict], apprentissage: str,
-           domaines_exclus: list[str]) -> tuple[dict, set[str]]:
+           domaines_exclus: list[str], budget: float) -> tuple[dict, set[str]]:
+    """Un appel par volet. Le budget de la recherche est réparti entre les volets ; un volet qui atteint
+    sa part conclut avec ce qu'il a trouvé, et les volets suivants sont sautés si le budget est épuisé."""
     from .llm import extraire_json
 
-    texte, urls_vues = claude.appeler(
-        cfg.modeles["recherche"],
-        systeme(cfg, periode, apprentissage),
-        message(resultats_exa, periode),
-        outils=outils(cfg, domaines_exclus),
-        max_tokens=16000,
-    )
-    sortie = extraire_json(texte)
-    sortie.setdefault("candidats", [])
-    sortie.setdefault("a_venir", [])
-    sortie.setdefault("problemes", [])
+    sorties, urls_vues, problemes = [], set(), []
+    depart = claude.compteur.cout
+    for i, volet in enumerate(VOLETS):
+        deja = claude.compteur.cout - depart
+        if deja >= budget:
+            problemes.append(f"Volet « {volet[0]} » non traité : budget de recherche atteint ({deja:.2f} $)")
+            continue
+        part = depart + deja + (budget - deja) / (len(VOLETS) - i)
+        try:
+            texte, urls = claude.appeler(
+                cfg.modeles["recherche"],
+                systeme(cfg, periode, apprentissage, volet),
+                message(resultats_exa, periode),
+                outils=outils(cfg, domaines_exclus),
+                max_tokens=12000,
+                plafond=part,
+            )
+            sortie = extraire_json(texte)
+        except ValueError:
+            problemes.append(f"Volet « {volet[0]} » : réponse illisible, ignorée")
+            continue
+        urls_vues |= urls
+        sorties.append(sortie)
+        print(f"Volet « {volet[0]} » : {len(sortie.get('candidats', []))} candidats, coût cumulé {claude.compteur.cout:.2f} $")
+    sortie = fusionner(sorties)
+    sortie["problemes"] = problemes + sortie["problemes"]
     # Les URL des résultats Exa ont été fournies dans le message : elles comptent comme vues
     urls_vues |= {r["url"] for r in resultats_exa}
     return sortie, urls_vues

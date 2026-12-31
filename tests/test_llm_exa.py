@@ -85,3 +85,65 @@ def test_exa_appel_et_echecs():
     assert res == [{"titre": "T", "url": "https://grdf.fr/x", "date": "2027-01-05", "extraits": ["h"]}]
     assert len(pb) == 1 and client.cout == pytest.approx(0.007)  # la requête en échec n'est pas comptée
     assert s.corps[0]["endPublishedDate"].startswith("2027-01-13") and s.corps[0]["excludeDomains"] == ["exclu.fr"]
+
+
+class ClientQuiCherche:
+    """Ne s'arrête jamais de chercher (pause_turn) tant qu'on ne lui interdit pas les outils."""
+
+    def __init__(self):
+        self.appels = []
+        self.messages = SimpleNamespace(create=self.create)
+
+    def create(self, **kw):
+        self.appels.append(kw)
+        usage = SimpleNamespace(model_dump=lambda: {"input_tokens": 200_000, "output_tokens": 1000})  # ≈ 0,62 $ par appel
+        if kw.get("tool_choice") == {"type": "none"}:
+            t = SimpleNamespace(model_dump=lambda **_: {"type": "text", "text": '```json\n{"candidats": [1]}\n```'})
+            return SimpleNamespace(content=[t], stop_reason="end_turn", usage=usage)
+        b = SimpleNamespace(model_dump=lambda **_: {"type": "web_fetch_tool_result", "content": {"url": "https://lu.fr/x"}})
+        return SimpleNamespace(content=[b], stop_reason="pause_turn", usage=usage)
+
+
+def test_plafond_atteint_le_modele_conclut_au_lieu_de_tout_perdre():
+    client = ClientQuiCherche()
+    claude = llm.Claude("x", llm.Compteur(budget=100), client=client)
+    texte, urls = claude.appeler("claude-sonnet-5-5", "s", "m", outils=[{"type": "web_search_20260318", "name": "web_search"}], plafond=1.5)
+    assert llm.extraire_json(texte) == {"candidats": [1]}
+    assert urls == {"https://lu.fr/x"}
+    assert len(client.appels) == 4  # 3 appels pour dépasser 1,5 $, puis la conclusion sans outil
+    dernier = client.appels[-1]
+    assert dernier["tool_choice"] == {"type": "none"} and dernier["messages"][-1]["role"] == "user"
+
+
+def test_volets_sautes_quand_le_budget_de_recherche_est_epuise():
+    from flash import recherche
+    from flash.config import Config
+
+    from .exemples import PERIODE
+
+    class Faux:
+        def __init__(self):
+            self.compteur = llm.Compteur(budget=100)
+            self.volets = []
+
+        def appeler(self, modele, systeme, message, outils=None, max_tokens=0, plafond=None):
+            self.volets.append(plafond)
+            self.compteur.cout_exa += 3.0  # chaque volet coûte 3 $
+            n = len(self.volets)
+            return '```json\n{"candidats": [{"titre": "t%d", "sources": [{"url": "https://a.fr/%d"}]}]}\n```' % (n, n), {"https://a.fr/%d" % n}
+
+    f = Faux()
+    sortie, urls = recherche.lancer(f, Config.charger(), PERIODE, [], "", [], budget=5.0)
+    assert len(f.volets) == 2 and len(sortie["candidats"]) == 2
+    assert f.volets[0] == pytest.approx(5.0 / 3)
+    assert any("non traité" in p for p in sortie["problemes"])
+
+
+def test_fusion_des_volets_sans_doublon():
+    from flash import recherche
+
+    s = recherche.fusionner([
+        {"candidats": [{"titre": "a", "sources": [{"url": "https://x.fr/1/"}]}], "a_venir": [{"date": "2027-02-01"}]},
+        {"candidats": [{"titre": "a bis", "sources": [{"url": "https://x.fr/1"}]}, {"titre": "b", "sources": [{"url": "https://y.fr"}]}]},
+    ])
+    assert [c["titre"] for c in s["candidats"]] == ["a", "b"] and len(s["a_venir"]) == 1

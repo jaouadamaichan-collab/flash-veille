@@ -116,7 +116,15 @@ Estimations, à vérifier sur la grille tarifaire en vigueur :
 - lecture des pages et PDF : gratuite, seuls les tokens sont facturés ;
 - Exa : 7 $ les 1 000 requêtes, contenus inclus.
 
-Le coût estimé de chaque flash figure dans le mail et dans l'onglet *Historique*. La recherche s'arrête si elle dépasse `budget_dollars_par_flash` (8 $ par défaut).
+Le coût estimé de chaque flash figure dans le mail et dans l'onglet *Historique* ; le coût réel se lit dans la console Anthropic.
+
+La recherche se fait en trois volets courts (France et UE, Europe, Amérique du Nord et Asie). Dans une longue requête, Claude relit tout ce qu'il a déjà accumulé à chaque outil, et le coût croît bien plus vite que le nombre de pages.
+
+75 % du budget (`budget_dollars_par_flash`, 8 $ par défaut) est réservé à la recherche, réparti entre les volets :
+- un volet qui atteint sa part conclut avec ce qu'il a déjà trouvé ;
+- si le budget de recherche est épuisé, les volets restants sont sautés.
+
+Le flash est toujours rédigé avec ce qui a été trouvé, et un dépassement est signalé dans le mail.
 
 ## Développement
 

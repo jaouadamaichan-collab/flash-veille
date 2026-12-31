@@ -25,7 +25,7 @@ class FauxClaude:
         self.compteur = compteur
         self.systemes = []
 
-    def appeler(self, modele, systeme, message, outils=None, max_tokens=0):
+    def appeler(self, modele, systeme, message, outils=None, max_tokens=0, plafond=None):
         self.systemes.append((modele, systeme, message, outils))
         self.compteur.ajouter(modele, {"input_tokens": 1000, "output_tokens": 100})
         if outils:
@@ -269,3 +269,17 @@ def test_portee_des_consignes_et_des_lecons(env):
     assert len(b.retours("C")) == 3 and b.retours("A") == []
     run.executer("test", date(2027, 1, 13), True)
     assert [l["portee"] for l in faux.tables["flash_lecons"] if l["statut"] == "proposee"] == ["C"]
+
+
+def test_budget_depasse_le_flash_est_quand_meme_redige(env, monkeypatch):
+    faux, envoyes, _ = env
+
+    def recherche_chere(claude, *a, **k):
+        claude.compteur.cout_exa = 11.0
+        return {"candidats": candidats_bruts(), "a_venir": [], "problemes": []}, set(URLS_VUES)
+
+    monkeypatch.setattr(run.recherche, "lancer", recherche_chere)
+    assert run.executer("auto", date(2027, 1, 12), False) == 0
+    e = faux.tables["flash_editions"][0]
+    assert any("Budget dépassé" in p for p in e["problemes"])
+    assert len(envoyes) == 1 and "(brouillon)" in envoyes[0][4]

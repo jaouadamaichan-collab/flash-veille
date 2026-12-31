@@ -22,13 +22,14 @@ modeles:
   lecons: claude-sonnet-5-5       # tire les leçons de vos retours
 
 limites:
-  recherches_web: 30              # recherches Claude par flash (10 $ les 1 000)
-  lectures_web: 40                # pages ou PDF lus par flash (gratuit, tokens seuls)
+  recherches_web: 6               # recherches Claude par volet (3 volets ; 10 $ les 1 000)
+  lectures_web: 6                 # pages ou PDF lus par volet (gratuit, tokens seuls)
   requetes_exa: 12                # requêtes Exa par flash (7 $ les 1 000, contenus inclus)
-  tokens_max_par_page: 40000      # coupe les PDF très longs
-  candidats_max: 15               # signaux candidats remontés par la recherche
+  tokens_max_par_page: 12000      # coupe les pages et PDF longs (le coût dépend surtout de ce volume)
+  candidats_max: 15               # signaux candidats remontés par la recherche (répartis entre les volets)
   signaux_max: 5                  # signaux retenus dans le flash
-  budget_dollars_par_flash: 8     # arrêt de la recherche au-delà (estimation à partir de l'usage)
+  budget_dollars_par_flash: 8     # au-delà, la recherche conclut avec ce qu'elle a ; le flash est quand même rédigé
+  part_recherche: 0.75            # part du budget réservée à la recherche (le reste : rédaction et leçons)
 
 programmes:
   - code: P1

@@ -67,12 +67,12 @@ class Requete:
             sortie = []
             for l in lignes:
                 l = {**self.base.defauts.get(self.table, {}), **copy.deepcopy(l)}
-                l.setdefault("id", next(self.base.ids))
+                l.setdefault("version" if self.table == "flash_parametres" else "id", next(self.base.ids))
                 t.append(l)
                 sortie.append(l)
             return SimpleNamespace(data=copy.deepcopy(sortie), count=None)
         if self.op == "upsert":
-            cle = self.conflit or ("domaine" if self.table == "sources_avis" else "id")
+            cle = self.conflit or ("domaine" if self.table == "flash_sources_avis" else "id")
             lignes = self.valeurs if isinstance(self.valeurs, list) else [self.valeurs]
             for l in lignes:
                 existant = next((r for r in t if r.get(cle) == l.get(cle)), None)
@@ -96,11 +96,11 @@ class Requete:
             lignes.sort(key=lambda r: (r.get(c) is None, r.get(c)), reverse=desc)
         if self.limite is not None:
             lignes = lignes[: self.limite]
-        m = re.search(r"signaux\(([^)]*)\)", self.colonnes or "")
-        if m and self.table == "retours":
-            sig = {s["id"]: s for s in self.base.tables.get("signaux", [])}
+        m = re.search(r"flash_signaux\(([^)]*)\)", self.colonnes or "")
+        if m and self.table == "flash_retours":
+            sig = {s["id"]: s for s in self.base.tables.get("flash_signaux", [])}
             for l in lignes:
-                l["signaux"] = copy.deepcopy(sig.get(l["signal_id"]))
+                l["flash_signaux"] = copy.deepcopy(sig.get(l["signal_id"]))
         return SimpleNamespace(data=lignes, count=len(lignes))
 
 
@@ -109,15 +109,17 @@ class FauxSupabase:
         self.tables: dict[str, list[dict]] = {}
         self.ids = itertools.count(1)
         self.defauts = {
-            "flashs": {"statut": "brouillon", "problemes": [], "a_venir": [], "envoye_le": None, "note_globale": None,
-                       "commentaire": None, "cree_le": "2027-01-12T18:50:00+00:00", "cout_estime": 0},
-            "signaux": {"publie": None, "a_la_une": False, "rang": None, "niveau": None, "action": None,
-                        "etiquette": None, "domaine": None, "horizon": None, "programme": None, "programme_code": None},
-            "retours": {"maj_le": "2027-01-13T08:00:00+00:00", "niveau_corrige": None, "programme_corrige": None,
-                        "action_pertinente": None, "commentaire": None},
-            "lecons": {"statut": "proposee", "retours_vus": 0, "justification": None},
-            "consignes": {"active": True},
-            "executions": {"debut": "2027-01-12T18:45:00+00:00", "statut": "en_cours", "message": None, "cout_estime": None},
+            "flash_editions": {"statut": "brouillon", "problemes": [], "a_venir": [], "envoye_le": None, "note_globale": None,
+                               "commentaire": None, "cree_le": "2027-01-12T18:50:00+00:00", "cout_estime": 0,
+                               "votes_oui": None, "votes_non": None},
+            "flash_signaux": {"publie": None, "a_la_une": False, "rang": None, "niveau": None, "action": None, "relu_par": None,
+                              "etiquette": None, "domaine": None, "horizon": None, "programme": None, "programme_code": None},
+            "flash_retours": {"maj_le": "2027-01-13T08:00:00+00:00", "niveau_corrige": None, "programme_corrige": None,
+                              "action_pertinente": None, "commentaire": None},
+            "flash_lecons": {"statut": "proposee", "retours_vus": 0, "justification": None, "portee": "tous"},
+            "flash_consignes": {"active": True, "portee": "tous"},
+            "flash_parametres": {"commentaire": None, "cree_le": "2027-01-01T10:00:00+00:00"},
+            "flash_executions": {"debut": "2027-01-12T18:45:00+00:00", "statut": "en_cours", "message": None, "cout_estime": None},
         }
 
     def table(self, nom):

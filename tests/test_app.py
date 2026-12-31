@@ -23,12 +23,15 @@ def faux(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "Claude", te.FauxClaude)
     monkeypatch.setattr(run, "SORTIE", tmp_path)
     run.executer("test", date(2027, 1, 13), True)
-    f.table("lecons").insert({"texte": "Leçon proposée"}).execute()
+    f.table("flash_lecons").insert({"texte": "Leçon proposée"}).execute()
     monkeypatch.setattr(fdb, "connecter", lambda u, c: f)
     return f
 
 
 def ouvrir():
+    import streamlit as st
+
+    st.cache_resource.clear()  # chaque test a son propre faux Supabase
     at = AppTest.from_file(APP, default_timeout=30)
     at.secrets["MOT_DE_PASSE_APP"] = "secret"
     at.secrets["SUPABASE_URL"] = "x"
@@ -50,13 +53,68 @@ def test_noter_un_signal_et_valider_une_lecon(faux):
     at.text_input[0].input("secret")
     at.button[0].click().run()
     assert not at.exception
-    assert [t.label for t in at.tabs] == ["Noter un flash", "Sources", "Consignes et leçons", "Historique"]
+    assert [t.label for t in at.tabs] == ["Noter un flash", "Sources", "Consignes et leçons", "Paramètres", "Historique"]
     at.radio[0].set_value("pas_utile")
     at.selectbox[1].set_value("Pour info")
     at.text_area[0].input("Trop général")
     next(b for b in at.button if b.label == "Enregistrer ce retour").click().run()
     assert not at.exception
-    r = faux.tables["retours"][0]
+    r = faux.tables["flash_retours"][0]
     assert (r["verdict"], r["niveau_corrige"], r["commentaire"]) == ("pas_utile", "Pour info", "Trop général")
     next(b for b in at.button if b.label == "Valider").click().run()
-    assert faux.tables["lecons"][0]["statut"] == "validee"
+    assert faux.tables["flash_lecons"][0]["statut"] == "validee"
+
+
+def connecte():
+    at = ouvrir()
+    at.text_input[0].input("secret")
+    at.button[0].click().run()
+    assert not at.exception
+    return at
+
+
+def test_relu_par_et_avertissement_a_l_envoi(faux):
+    at = connecte()
+    relu = next(t for t in at.text_input if t.label == "Relu par (expert)")
+    assert relu  # présent pour le signal « À agir »
+    statut = next(s for s in at.selectbox if s.label == "Statut")
+    statut.set_value("envoye_lecteurs")
+    next(n for n in at.number_input if n.label.startswith("Lecteurs : réponses « oui »")).set_value(4)
+    next(b for b in at.button if b.label == "Enregistrer").click().run()
+    assert not at.exception
+    e = faux.tables["flash_editions"][0]
+    assert (e["statut"], e["votes_oui"]) == ("envoye_lecteurs", 4)
+    assert any("pas de relecteur" in w.value for w in at.warning)
+    # Renseigner le relecteur fait disparaître l'avertissement
+    relu = next(t for t in at.text_input if t.label == "Relu par (expert)")
+    relu.input("M. Expert")
+    next(b for b in at.button if b.label == "Enregistrer ce retour").click().run()
+    assert next(s for s in faux.tables["flash_signaux"] if s["niveau"] == "À agir")["relu_par"] == "M. Expert"
+    assert not any("pas de relecteur" in w.value for w in at.warning)
+
+
+def test_nouvelle_version_des_parametres(faux):
+    at = connecte()
+    theme = next(s for s in at.selectbox if s.label == "Thème actif")
+    theme.set_value("A")
+    next(t for t in at.text_input if t.label == "Nom du pilote").input("Jaouad Amaichan")
+    next(b for b in at.button if b.label == "Enregistrer une nouvelle version").click().run()
+    assert not at.exception
+    v = faux.tables["flash_parametres"][0]
+    assert v["contenu"]["theme_actif"] == "A" and v["contenu"]["pilote_nom"] == "Jaouad Amaichan"
+    # Une source mal écrite est refusée, sans créer de version
+    champ = next(t for t in at.text_area if t.label.startswith("Sources prioritaires") and "cre.fr" in t.value)
+    champ.input("cre.fr\nune source invalide")
+    next(b for b in at.button if b.label == "Enregistrer une nouvelle version").click().run()
+    assert any("Version non enregistrée" in e.value for e in at.error)
+    assert len(faux.tables["flash_parametres"]) == 1
+    # Revenir à la version initiale n'est pas proposé pour la version en vigueur ; on enregistre une v2 puis on revient à la v1
+    theme = next(s for s in at.selectbox if s.label == "Thème actif")
+    champ = next(t for t in at.text_area if t.label.startswith("Sources prioritaires") and "une source invalide" in t.value)
+    champ.input("cre.fr")
+    theme.set_value("B")
+    next(b for b in at.button if b.label == "Enregistrer une nouvelle version").click().run()
+    assert [x["contenu"]["theme_actif"] for x in faux.tables["flash_parametres"]] == ["A", "B"]
+    next(b for b in at.button if b.label == "Revenir").click().run()
+    assert [x["contenu"]["theme_actif"] for x in faux.tables["flash_parametres"]] == ["A", "B", "A"]
+    assert faux.tables["flash_parametres"][-1]["commentaire"].startswith("Retour à la version")

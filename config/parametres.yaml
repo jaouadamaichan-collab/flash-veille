@@ -1,6 +1,8 @@
 # Paramètres de l'agent Flash veille RDI
-# Seul fichier à modifier d'un flash à l'autre (thème, mots-clés, sources).
-# Toute modification passe par une PR : l'agent lit la version de la branche main.
+# Parties VERROUILLÉES (modifiables seulement par une PR) : calendrier, adresse du pilote, modèles, limites.
+# Parties MODIFIABLES dans l'app (onglet Paramètres, versionnées) : nom du pilote, lien des flashs précédents,
+# programmes (intitulés et périmètres), repères, thème actif et thèmes. Les valeurs ci-dessous servent
+# de version initiale tant qu'aucune version n'a été enregistrée dans l'app.
 
 calendrier:
   date_reference: 2027-01-12      # mardi de collecte du flash n° 01

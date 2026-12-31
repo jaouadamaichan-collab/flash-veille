@@ -2,15 +2,16 @@ name: Flash veille
 
 on:
   schedule:
-    # Chaque mardi à 18 h 45 UTC (19 h 45 à Paris l'hiver, 20 h 45 l'été).
-    # Le script ne produit un flash qu'un mardi sur deux, à partir de la date de référence.
-    - cron: "45 18 * * 2"
+    # Heures UTC (Paris = UTC+1 l'hiver, UTC+2 l'été). Le script ne travaille qu'autour des mardis de collecte.
+    - cron: "45 18 * * 2"   # mardi 19 h 45 : collecte et brouillon
+    - cron: "0 6 * * 3"     # mercredi 7 h : rattrapage si le flash de la veille manque
+    - cron: "0 7 * * 1"     # lundi 8 h : rappel de notation si la collecte a lieu demain
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto : calendrier normal · force : rattraper le dernier flash · test : flash n° 00 sur les 14 derniers jours"
+        description: "test : flash n° 00 sur les 14 derniers jours · force : refaire le dernier flash manquant · auto / rattrapage / rappel : comme le calendrier"
         type: choice
-        options: [test, force, auto]
+        options: [test, force, auto, rattrapage, rappel]
         default: test
       sans_mail:
         description: "Produire le Word sans l'envoyer (téléchargeable dans les artefacts)"
@@ -47,7 +48,13 @@ jobs:
           URL_APP_RETOURS:      ${{ secrets.URL_APP_RETOURS }}
           NOMS_INTERDITS:       ${{ secrets.NOMS_INTERDITS }}
         run: |
-          ARGS="--mode ${{ github.event_name == 'schedule' && 'auto' || inputs.mode }}"
+          case "${{ github.event.schedule }}" in
+            "45 18 * * 2") MODE=auto ;;
+            "0 6 * * 3")   MODE=rattrapage ;;
+            "0 7 * * 1")   MODE=rappel ;;
+            *)             MODE="${{ inputs.mode }}" ;;
+          esac
+          ARGS="--mode $MODE"
           if [ "${{ inputs.sans_mail }}" = "true" ]; then ARGS="$ARGS --sans-mail"; fi
           python -m flash.run $ARGS
       - name: Garder le Word 90 jours

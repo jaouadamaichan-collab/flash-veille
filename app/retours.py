@@ -1,6 +1,6 @@
 """App Streamlit des retours du pilote : noter les signaux et les actions pour que l'agent apprenne.
 
-Secrets Streamlit attendus : SUPABASE_URL, SUPABASE_SERVICE_KEY (clé secrète), MOT_DE_PASSE_APP.
+Secrets Streamlit attendus : SUPABASE_URL, SUPABASE_SERVICE_KEY (clé secrète du projet veille-ftt), MOT_DE_PASSE_APP.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from flash.config import NIVEAUX, Config  # noqa: E402
-from flash.db import connecter, maintenant  # noqa: E402
+from flash.config import MAX_ELEMENTS, NIVEAUX, Config, valider_parametres  # noqa: E402
+from flash.db import Base, connecter, maintenant  # noqa: E402
 from flash.exa import domaine  # noqa: E402
 
 st.set_page_config(page_title="Flash veille – retours", page_icon="📰", layout="centered")
@@ -64,8 +64,18 @@ def client():
 
 
 @st.cache_resource
-def config() -> Config:
+def config_depot() -> Config:
     return Config.charger()
+
+
+def config(c) -> tuple[Config, int | None]:
+    """Configuration du dépôt, avec la dernière version des paramètres enregistrée dans l'app."""
+    version, contenu = Base(c).parametres_courants()
+    return config_depot().avec_parametres(contenu), version
+
+
+def libelle_portee(cfg: Config, p: str) -> str:
+    return "Tous thèmes" if p == "tous" else f"Thème {p} – {cfg.brut['themes'].get(p, {}).get('nom', '?')}"
 
 
 def jjmm(d: str | None) -> str:
@@ -77,12 +87,12 @@ def liens(sources: list[dict]) -> str:
 
 
 def enregistrer_retour(c, signal_id: int, valeurs: dict) -> None:
-    c.table("retours").upsert({"signal_id": signal_id, **valeurs, "maj_le": maintenant()}, on_conflict="signal_id").execute()
+    c.table("flash_retours").upsert({"signal_id": signal_id, **valeurs, "maj_le": maintenant()}, on_conflict="signal_id").execute()
 
 
 # ---------------------------------------------------------------- Noter un flash
 def page_noter(c, cfg: Config) -> None:
-    flashs = c.table("flashs").select("*").order("cree_le", desc=True).limit(30).execute().data
+    flashs = c.table("flash_editions").select("*").order("cree_le", desc=True).limit(30).execute().data
     if not flashs:
         st.info("Aucun flash pour l'instant. Le premier sera produit le mardi de collecte, ou lancez un test depuis GitHub (Actions → Flash veille → Run workflow, mode test).")
         return
@@ -100,9 +110,9 @@ def page_noter(c, cfg: Config) -> None:
             for p in f["problemes"]:
                 st.markdown(f"- {p}")
 
-    signaux = c.table("signaux").select("*").eq("flash_id", fid).order("rang").execute().data
+    signaux = c.table("flash_signaux").select("*").eq("edition_id", fid).order("rang").execute().data
     ids = [s["id"] for s in signaux]
-    retours = {r["signal_id"]: r for r in (c.table("retours").select("*").in_("signal_id", ids).execute().data if ids else [])}
+    retours = {r["signal_id"]: r for r in (c.table("flash_retours").select("*").in_("signal_id", ids).execute().data if ids else [])}
     retenus = [s for s in signaux if s["retenu"]]
     ecartes = [s for s in signaux if not s["retenu"]]
     programmes = cfg.intitules_programmes() + ["hors programme"]
@@ -142,6 +152,8 @@ def page_noter(c, cfg: Config) -> None:
                 action = c4.radio("Action pertinente ?", choix_action, horizontal=True,
                                   index=0 if val is None else (1 if val else 2))
                 publie = st.checkbox("Gardé dans la version envoyée aux lecteurs", value=s.get("publie") is not False)
+                relu = st.text_input("Relu par (expert)", value=s.get("relu_par") or "",
+                                     placeholder="Nom de l'expert qui a relu ce signal") if s["niveau"] == "À agir" else None
                 commentaire = st.text_area("Commentaire (ce qui manque, ce qui est faux, ce que vous attendiez)",
                                            value=r.get("commentaire") or "", height=80)
                 if st.form_submit_button("Enregistrer ce retour", type="primary"):
@@ -152,7 +164,10 @@ def page_noter(c, cfg: Config) -> None:
                         "action_pertinente": None if action == "Sans objet" else action == "Oui",
                         "commentaire": commentaire.strip() or None,
                     })
-                    c.table("signaux").update({"publie": publie}).eq("id", s["id"]).execute()
+                    maj = {"publie": publie}
+                    if relu is not None:
+                        maj["relu_par"] = relu.strip() or None
+                    c.table("flash_signaux").update(maj).eq("id", s["id"]).execute()
                     st.toast("Retour enregistré")
                     st.rerun()
 
@@ -175,26 +190,35 @@ def page_noter(c, cfg: Config) -> None:
                         st.rerun()
 
     st.subheader("Le flash dans son ensemble")
+    non_relus = [s["rang"] for s in retenus if s["niveau"] == "À agir" and not s.get("relu_par")]
     with st.form("flash_global"):
         c1, c2 = st.columns(2)
         statut = c1.selectbox("Statut", list(STATUTS), format_func=STATUTS.get, index=list(STATUTS).index(f["statut"]))
         envoye = c2.date_input("Envoyé le", value=date.fromisoformat(f["envoye_le"]) if f["envoye_le"] else None, format="DD/MM/YYYY")
-        note = st.slider("Note globale", 1, 5, value=f["note_globale"] or 3)
+        c3, c4 = st.columns(2)
+        oui = c3.number_input("Lecteurs : réponses « oui »", min_value=0, step=1, value=f.get("votes_oui") or 0)
+        non = c4.number_input("Lecteurs : réponses « non »", min_value=0, step=1, value=f.get("votes_non") or 0)
+        note = st.slider("Votre note globale", 1, 5, value=f["note_globale"] or 3)
         commentaire = st.text_area("Commentaire général", value=f["commentaire"] or "", height=80)
         if st.form_submit_button("Enregistrer", type="primary"):
-            c.table("flashs").update({"statut": statut, "envoye_le": envoye.isoformat() if envoye else None,
-                                      "note_globale": note, "commentaire": commentaire.strip() or None}).eq("id", fid).execute()
+            c.table("flash_editions").update({"statut": statut, "envoye_le": envoye.isoformat() if envoye else None,
+                                              "votes_oui": int(oui), "votes_non": int(non),
+                                              "note_globale": note, "commentaire": commentaire.strip() or None}).eq("id", fid).execute()
+            st.session_state["avertir_relecture"] = statut == "envoye_lecteurs" and bool(non_relus)
             st.toast("Flash mis à jour")
             st.rerun()
+    if st.session_state.pop("avertir_relecture", False) or (f["statut"] == "envoye_lecteurs" and non_relus):
+        st.warning("Flash envoyé alors que des signaux « À agir » n'ont pas de relecteur : signal(aux) "
+                   + ", ".join(str(n) for n in non_relus) + ". Renseignez « Relu par » si un expert les a relus.")
 
 
 # ---------------------------------------------------------------- Sources
 def page_sources(c) -> None:
     st.caption("« À exclure » bloque la source dès le prochain flash. « À privilégier » oriente la recherche vers elle.")
-    avis = {a["domaine"]: a for a in c.table("sources_avis").select("*").execute().data}
-    signaux = c.table("signaux").select("id, sources, retenu").order("id", desc=True).limit(400).execute().data
+    avis = {a["domaine"]: a for a in c.table("flash_sources_avis").select("*").execute().data}
+    signaux = c.table("flash_signaux").select("id, sources, retenu").order("id", desc=True).limit(400).execute().data
     ids = [s["id"] for s in signaux]
-    verdicts = {r["signal_id"]: r["verdict"] for r in (c.table("retours").select("signal_id, verdict").in_("signal_id", ids).execute().data if ids else [])}
+    verdicts = {r["signal_id"]: r["verdict"] for r in (c.table("flash_retours").select("signal_id, verdict").in_("signal_id", ids).execute().data if ids else [])}
     vus, utiles = Counter(), Counter()
     for s in signaux:
         for d in {domaine(x["url"]) for x in s["sources"] or []}:
@@ -207,7 +231,7 @@ def page_sources(c) -> None:
         choix = c2.selectbox("Avis", list(AVIS), format_func=AVIS.get)
         if c3.form_submit_button("Ajouter") and nouveau.strip():
             d = domaine("https://" + nouveau.strip().removeprefix("https://").removeprefix("http://"))
-            c.table("sources_avis").upsert({"domaine": d, "avis": choix, "maj_le": maintenant()}).execute()
+            c.table("flash_sources_avis").upsert({"domaine": d, "avis": choix, "maj_le": maintenant()}).execute()
             st.rerun()
     if not domaines:
         st.info("Les sources apparaîtront ici après le premier flash.")
@@ -221,65 +245,151 @@ def page_sources(c) -> None:
                              key=f"avis_{d}", label_visibility="collapsed")
         if choix != actuel:
             if choix == "—":
-                c.table("sources_avis").delete().eq("domaine", d).execute()
+                c.table("flash_sources_avis").delete().eq("domaine", d).execute()
             else:
-                c.table("sources_avis").upsert({"domaine": d, "avis": choix, "maj_le": maintenant()}).execute()
+                c.table("flash_sources_avis").upsert({"domaine": d, "avis": choix, "maj_le": maintenant()}).execute()
             st.rerun()
 
 
 # ---------------------------------------------------------------- Consignes et leçons
-def page_consignes(c) -> None:
+def page_consignes(c, cfg: Config) -> None:
+    portees = ["tous"] + list(cfg.brut["themes"])
     st.subheader("Leçons proposées par l'agent")
     st.caption("L'agent relit vos retours avant chaque flash et propose des leçons. Une leçon validée est appliquée aux flashs suivants.")
-    proposees = c.table("lecons").select("*").eq("statut", "proposee").order("id").execute().data
+    proposees = c.table("flash_lecons").select("*").eq("statut", "proposee").order("id").execute().data
     if not proposees:
-        st.markdown("<span class='meta'>Aucune leçon en attente. Il en faut au moins 3 nouveaux retours.</span>", unsafe_allow_html=True)
+        st.markdown("<span class='meta'>Aucune leçon en attente. L'agent en propose à partir de 3 nouveaux retours.</span>", unsafe_allow_html=True)
     for l in proposees:
         with st.container(border=True):
             st.markdown(f"**{l['texte']}**")
             if l.get("justification"):
                 st.markdown(f"<span class='meta'>{l['justification']}</span>", unsafe_allow_html=True)
+            portee = st.selectbox("Portée", portees, index=portees.index(l["portee"]) if l["portee"] in portees else 0,
+                                  format_func=lambda p: libelle_portee(cfg, p), key=f"p{l['id']}")
             c1, c2, _ = st.columns([1, 1, 3])
             if c1.button("Valider", key=f"v{l['id']}", type="primary"):
-                c.table("lecons").update({"statut": "validee", "decide_le": maintenant()}).eq("id", l["id"]).execute()
+                c.table("flash_lecons").update({"statut": "validee", "portee": portee, "decide_le": maintenant()}).eq("id", l["id"]).execute()
                 st.rerun()
             if c2.button("Rejeter", key=f"r{l['id']}"):
-                c.table("lecons").update({"statut": "rejetee", "decide_le": maintenant()}).eq("id", l["id"]).execute()
+                c.table("flash_lecons").update({"statut": "rejetee", "decide_le": maintenant()}).eq("id", l["id"]).execute()
                 st.rerun()
-    validees = c.table("lecons").select("*").eq("statut", "validee").order("id").execute().data
+    validees = c.table("flash_lecons").select("*").eq("statut", "validee").order("id").execute().data
     if validees:
         st.markdown("**Leçons appliquées**")
         for l in validees:
             c1, c2 = st.columns([5, 1])
-            c1.markdown(f"- {l['texte']}")
+            c1.markdown(f"- {l['texte']}  \n<span class='meta'>{libelle_portee(cfg, l['portee'])}</span>", unsafe_allow_html=True)
             if c2.button("Retirer", key=f"x{l['id']}"):
-                c.table("lecons").update({"statut": "rejetee", "decide_le": maintenant()}).eq("id", l["id"]).execute()
+                c.table("flash_lecons").update({"statut": "rejetee", "decide_le": maintenant()}).eq("id", l["id"]).execute()
                 st.rerun()
 
     st.subheader("Vos consignes")
     st.caption("Des consignes durables, par exemple : « Suivre davantage le Japon sur le méthane de synthèse » ou « Les annonces de mises en service seules sont « Pour info » ».")
     with st.form("consigne", clear_on_submit=True):
         texte = st.text_area("Nouvelle consigne", height=70)
+        portee = st.selectbox("Portée", portees, format_func=lambda p: libelle_portee(cfg, p))
         if st.form_submit_button("Ajouter la consigne", type="primary") and texte.strip():
-            c.table("consignes").insert({"texte": texte.strip()}).execute()
+            c.table("flash_consignes").insert({"texte": texte.strip(), "portee": portee}).execute()
             st.rerun()
-    for k in c.table("consignes").select("*").order("id").execute().data:
+    for k in c.table("flash_consignes").select("*").order("id").execute().data:
         c1, c2 = st.columns([5, 1])
-        c1.markdown(("" if k["active"] else "~~") + k["texte"] + ("" if k["active"] else "~~"))
+        barre = "" if k["active"] else "~~"
+        c1.markdown(f"{barre}{k['texte']}{barre}  \n<span class='meta'>{libelle_portee(cfg, k['portee'])}</span>", unsafe_allow_html=True)
         if c2.button("Désactiver" if k["active"] else "Réactiver", key=f"k{k['id']}"):
-            c.table("consignes").update({"active": not k["active"]}).eq("id", k["id"]).execute()
+            c.table("flash_consignes").update({"active": not k["active"]}).eq("id", k["id"]).execute()
             st.rerun()
+
+
+# ---------------------------------------------------------------- Paramètres
+LIBELLES_LISTES = {
+    "mots_cles_fr": "Mots-clés en français", "mots_cles_en": "Mots-clés en anglais", "questions": "Questions de veille",
+    "acteurs_suivis": "Acteurs suivis", "sources_prioritaires": "Sources prioritaires (domaines, ex. cre.fr)",
+}
+
+
+def lignes(texte: str) -> list[str]:
+    return [l.strip() for l in texte.splitlines() if l.strip()]
+
+
+def page_parametres(c, cfg: Config, version: int | None) -> None:
+    base = Base(c)
+    st.caption(
+        f"Version en vigueur : {'v' + str(version) if version else 'paramètres initiaux du dépôt'}. "
+        "Chaque enregistrement crée une nouvelle version, appliquée au prochain flash. "
+        "L'adresse de réception, le calendrier, les modèles et le budget restent verrouillés dans le dépôt."
+    )
+    p = cfg.parametres_modifiables()
+    themes = p["themes"]
+    with st.form("parametres"):
+        c1, c2 = st.columns(2)
+        theme_actif = c1.selectbox("Thème actif", list(themes), index=list(themes).index(p["theme_actif"]),
+                                   format_func=lambda k: f"{k} – {themes[k]['nom']}")
+        pilote = c2.text_input("Nom du pilote", value=p["pilote_nom"])
+        lien = st.text_input("Lien vers les flashs précédents", value=p["lien_flashs_precedents"])
+
+        st.markdown("**Thèmes**")
+        nouveaux_themes = {}
+        for code, t in themes.items():
+            with st.expander(f"Thème {code} – {t['nom']}", expanded=code == p["theme_actif"]):
+                nt = dict(t)
+                nt["nom"] = st.text_input("Nom", value=t["nom"], key=f"nom_{code}")
+                nt["nom_court"] = st.text_input("Nom court (bandeau du flash)", value=t.get("nom_court", t["nom"]), key=f"court_{code}")
+                for cle, libelle in LIBELLES_LISTES.items():
+                    nt[cle] = lignes(st.text_area(f"{libelle} – une par ligne, {MAX_ELEMENTS[cle]} au plus",
+                                                  value="\n".join(t.get(cle, [])), key=f"{cle}_{code}", height=110))
+                nt["exclusions"] = st.text_input("Exclusions", value=t.get("exclusions", ""), key=f"excl_{code}")
+                nt["programmes"] = st.multiselect("Programmes liés", [x["code"] for x in p["programmes"]],
+                                                  default=t.get("programmes", []), key=f"prog_{code}")
+                nouveaux_themes[code] = nt
+
+        st.markdown("**Programmes RDI** (les codes P1 à P5 restent fixes)")
+        programmes = []
+        for prog in p["programmes"]:
+            c1, c2 = st.columns([2, 3])
+            programmes.append({
+                "code": prog["code"],
+                "intitule": c1.text_input(f"{prog['code']} – intitulé", value=prog["intitule"], key=f"int_{prog['code']}"),
+                "perimetre": c2.text_input(f"{prog['code']} – périmètre", value=prog["perimetre"], key=f"per_{prog['code']}"),
+            })
+        reperes = lignes(st.text_area("Repères du pilote – un par ligne (orientent la recherche, jamais cités comme source)",
+                                      value="\n".join(p["reperes_pilote"]), height=140))
+        commentaire = st.text_input("Pourquoi ce changement ? (facultatif)")
+        if st.form_submit_button("Enregistrer une nouvelle version", type="primary"):
+            contenu = {"pilote_nom": pilote.strip(), "lien_flashs_precedents": lien.strip(), "theme_actif": theme_actif,
+                       "themes": nouveaux_themes, "programmes": programmes, "reperes_pilote": reperes}
+            erreurs = valider_parametres(contenu)
+            if erreurs:
+                st.error("Version non enregistrée : " + " ; ".join(erreurs))
+            elif contenu == p:
+                st.info("Aucun changement à enregistrer.")
+            else:
+                v = base.enregistrer_parametres(contenu, commentaire.strip())
+                st.toast(f"Version v{v} enregistrée")
+                st.rerun()
+
+    versions = base.versions_parametres()
+    if versions:
+        st.subheader("Versions précédentes")
+        for v in versions:
+            c1, c2 = st.columns([5, 1])
+            t = v["contenu"]
+            c1.markdown(f"**v{v['version']}** – {v['cree_le'][:16].replace('T', ' ')} – thème actif {t['theme_actif']}"
+                        + (f"  \n<span class='meta'>{v['commentaire']}</span>" if v.get("commentaire") else ""), unsafe_allow_html=True)
+            if v["version"] != version and c2.button("Revenir", key=f"rev{v['version']}"):
+                n = base.enregistrer_parametres(t, f"Retour à la version v{v['version']}")
+                st.toast(f"Version v{n} enregistrée (copie de v{v['version']})")
+                st.rerun()
 
 
 # ---------------------------------------------------------------- Historique
 def page_historique(c) -> None:
-    flashs = c.table("flashs").select("id, numero, mode, envoi_prevu, statut, cout_estime, note_globale").order("cree_le", desc=True).limit(50).execute().data
-    signaux = c.table("signaux").select("id, flash_id").eq("retenu", True).execute().data
+    flashs = c.table("flash_editions").select("id, numero, mode, theme_code, parametres_version, envoi_prevu, statut, cout_estime, note_globale, votes_oui, votes_non").order("cree_le", desc=True).limit(50).execute().data
+    signaux = c.table("flash_signaux").select("id, edition_id").eq("retenu", True).execute().data
     ids = [s["id"] for s in signaux]
-    verdicts = {r["signal_id"]: r["verdict"] for r in (c.table("retours").select("signal_id, verdict").in_("signal_id", ids).execute().data if ids else [])}
+    verdicts = {r["signal_id"]: r["verdict"] for r in (c.table("flash_retours").select("signal_id, verdict").in_("signal_id", ids).execute().data if ids else [])}
     lignes = []
     for f in flashs:
-        sf = [s["id"] for s in signaux if s["flash_id"] == f["id"]]
+        sf = [s["id"] for s in signaux if s["edition_id"] == f["id"]]
         notes = [verdicts[i] for i in sf if i in verdicts]
         lignes.append({
             "N°": f"{f['numero']:02d}{' test' if f['mode'] == 'test' else ''}",
@@ -287,12 +397,15 @@ def page_historique(c) -> None:
             "Statut": STATUTS[f["statut"]],
             "Signaux": len(sf),
             "Utiles / notés": f"{notes.count('utile')} / {len(notes)}" if notes else "—",
+            "Thème": f["theme_code"],
+            "Paramètres": f"v{f['parametres_version']}" if f.get("parametres_version") else "initiaux",
+            "Lecteurs oui / réponses": f"{f['votes_oui'] or 0} / {(f['votes_oui'] or 0) + (f['votes_non'] or 0)}" if (f.get("votes_oui") or f.get("votes_non")) else "—",
             "Note": f["note_globale"] or "—",
             "Coût ($)": round(float(f["cout_estime"] or 0), 2),
         })
     st.dataframe(lignes, hide_index=True, width="stretch")
     st.subheader("Dernières exécutions")
-    ex = c.table("executions").select("debut, mode, statut, message, cout_estime").order("debut", desc=True).limit(10).execute().data
+    ex = c.table("flash_executions").select("debut, mode, statut, message, cout_estime").order("debut", desc=True).limit(10).execute().data
     st.dataframe([{"Début": e["debut"][:16].replace("T", " "), "Mode": e["mode"], "Statut": e["statut"],
                    "Coût ($)": round(float(e["cout_estime"] or 0), 2), "Message": (e["message"] or "")[:160]} for e in ex],
                  hide_index=True, width="stretch")
@@ -302,15 +415,18 @@ def main() -> None:
     st.title("Flash veille · retours")
     if not verifier_acces():
         return
-    c, cfg = client(), config()
-    onglets = st.tabs(["Noter un flash", "Sources", "Consignes et leçons", "Historique"])
+    c = client()
+    cfg, version = config(c)
+    onglets = st.tabs(["Noter un flash", "Sources", "Consignes et leçons", "Paramètres", "Historique"])
     with onglets[0]:
         page_noter(c, cfg)
     with onglets[1]:
         page_sources(c)
     with onglets[2]:
-        page_consignes(c)
+        page_consignes(c, cfg)
     with onglets[3]:
+        page_parametres(c, cfg, version)
+    with onglets[4]:
         page_historique(c)
 
 

@@ -24,15 +24,20 @@ Web ──┘   (lit pages et PDF)  (en code)    (sélection, ≤ 5)   (en code)
 | n° 02 | 26/01/2027 | 13/01 → 26/01/2027 | jeudi 28/01/2027 |
 | n° 03 | 09/02/2027 | 27/01 → 09/02/2027 | jeudi 11/02/2027 |
 
-Les autres mardis, l'action démarre, constate qu'il n'y a pas de collecte et s'arrête sans rien envoyer.
-En cas d'échec, un mail « Flash veille : échec » part au pilote.
+L'action démarre aussi à deux autres moments, et ne fait rien quand il n'y a pas lieu :
+- **mercredi à 7 h, rattrapage** : si le flash de la veille manque (échec, cron GitHub sauté), il est refait, et le mail le signale ;
+- **lundi à 8 h, rappel** : si la collecte a lieu le lendemain et que moins de la moitié des signaux du flash précédent sont notés, un rappel part au pilote.
+
+En cas d'échec, un mail « Flash veille : échec » part au pilote, et le rattrapage du mercredi retente.
+Les heures sont celles de l'hiver ; l'été, tout a lieu une heure plus tard, car GitHub planifie en UTC.
 
 ## Mise en place (une fois)
 
-1. **Supabase**
-   - Créer un nouveau projet `flash-veille`, distinct de veille-ftt.
-   - Dans *SQL Editor*, exécuter `sql/schema.sql`.
-   - Dans *Project Settings → API Keys*, copier l'URL du projet et la **clé secrète** `sb_secret_…`. L'agent refuse la clé publique.
+1. **Supabase** : pas de nouveau projet. Les tables vont dans le projet de veille-ftt, avec le préfixe `flash_`.
+   L'offre gratuite limite à 2 projets actifs, et met en pause un projet sans activité pendant une semaine.
+   veille-ftt travaille chaque jour, donc son projet reste actif.
+   - Dans *SQL Editor* du projet veille-ftt, exécuter `sql/schema.sql`. Le script ne touche à aucune table de veille-ftt.
+   - Garder l'URL et la **clé secrète** `sb_secret_…` de ce projet. L'agent refuse la clé publique.
 2. **Exa**
    - Créer une clé sur dashboard.exa.ai.
    - Sans clé Exa, l'agent fonctionne avec la seule recherche Claude et le signale dans le mail.
@@ -42,8 +47,8 @@ En cas d'échec, un mail « Flash veille : échec » part au pilote.
    |---|---|
    | `ANTHROPIC_API_KEY` | même clé que veille-ftt |
    | `EXA_API_KEY` | clé Exa |
-   | `FLASH_SUPABASE_URL` | URL du projet Supabase `flash-veille` |
-   | `FLASH_SUPABASE_SERVICE_KEY` | clé secrète `sb_secret_…` de ce projet |
+   | `FLASH_SUPABASE_URL` | même valeur que l'URL Supabase de veille-ftt |
+   | `FLASH_SUPABASE_SERVICE_KEY` | même valeur que la clé secrète Supabase de veille-ftt |
    | `GMAIL_EXPEDITEUR`, `GMAIL_MOT_DE_PASSE` | mêmes valeurs que veille-ftt (mot de passe d'application Google) |
    | `GMAIL_DESTINATAIRE` | `jaouadamaichan@gmail.com`. Toute autre adresse fait échouer l'envoi. |
    | `URL_APP_RETOURS` | adresse de l'app Streamlit (étape 4) |
@@ -65,6 +70,7 @@ En cas d'échec, un mail « Flash veille : échec » part au pilote.
 ## Vos retours et ce que l'agent en fait
 
 Dans l'app, pour chaque signal :
+- pour un « À agir », le nom de l'expert qui l'a relu. Passer le flash en « Envoyé aux lecteurs » sans relecteur affiche un avertissement, sans bloquer ;
 - utile ou pas utile ;
 - le niveau attendu et le programme attendu ;
 - si l'action était pertinente ;
@@ -72,15 +78,18 @@ Dans l'app, pour chaque signal :
 - s'il a été gardé dans la version envoyée aux lecteurs.
 
 Les candidats écartés par l'agent sont listés à part : vous pouvez signaler ceux qui « auraient dû figurer ».
+Pour le flash entier : son statut, sa date d'envoi, ta note, et les votes « oui » et « non » des lecteurs.
+Ces votes alimentent le registre d'envoi (onglet *Historique*), mais pas l'apprentissage.
+
 L'app gère aussi :
 - **Sources** : à privilégier, fiable, ou à exclure. Une source exclue est bloquée dès le flash suivant ;
-- **Consignes** : des instructions durables, par exemple « suivre davantage le Japon sur le méthane de synthèse » ;
-- **Leçons** : à partir de 3 nouveaux retours, l'agent propose jusqu'à 3 leçons. Vous les validez ou les rejetez ; seules les leçons validées s'appliquent.
+- **Consignes** : des instructions durables, par exemple « suivre davantage le Japon sur le méthane de synthèse ». Chacune a une portée : tous les thèmes, ou un seul ;
+- **Leçons** : à partir de 3 nouveaux retours, l'agent propose jusqu'à 3 leçons, avec le thème actif pour portée. Vous les validez, avec la possibilité de changer leur portée, ou vous les rejetez ; seules les leçons validées s'appliquent.
 
 À chaque flash, l'agent reçoit :
 - vos consignes ;
 - les leçons validées ;
-- les 25 derniers exemples notés, avec vos corrections ;
+- les 25 derniers exemples notés **du thème actif**, avec vos corrections ;
 - le taux d'utilité par programme et par source ;
 - vos avis sur les sources.
 
@@ -88,7 +97,17 @@ Rien n'est réentraîné : l'agent est guidé par vos retours. Les règles de la
 
 ## Modifier la veille
 
-Tout se règle dans `config/parametres.yaml` (thème actif, mots-clés, acteurs suivis, sources prioritaires, modèles, plafonds), par une PR fusionnée dans `main`.
+**Dans l'app, onglet *Paramètres*** :
+- le thème actif ;
+- pour chaque thème : son nom, ses mots-clés, ses questions, ses acteurs suivis, ses sources prioritaires, ses exclusions et ses programmes liés ;
+- les intitulés et périmètres de P1 à P5 (les codes restent fixes) ;
+- les repères du pilote ;
+- le nom du pilote et le lien des flashs précédents.
+
+Chaque enregistrement est vérifié, puis crée une version datée appliquée au flash suivant. Chaque flash garde le numéro de la version qu'il a utilisée, et l'app permet de revenir à une version précédente.
+
+**Verrouillé dans le dépôt** (`config/parametres.yaml`, par PR) : l'adresse de réception, le calendrier, les modèles, les plafonds et le budget.
+Les valeurs de ce fichier servent aussi de version initiale tant qu'aucune version n'a été enregistrée dans l'app.
 
 ## Coût
 

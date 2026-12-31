@@ -22,10 +22,11 @@ modeles:
   lecons: claude-sonnet-5-5       # tire les leçons de vos retours
 
 limites:
-  recherches_web: 6               # recherches Claude par volet (3 volets ; 10 $ les 1 000)
-  lectures_web: 6                 # pages ou PDF lus par volet (gratuit, tokens seuls)
+  # Réglage du 31/12/2026 : budget de 8 $ gardé, volets allégés pour que les 3 volets tiennent dans 6 $.
+  recherches_web: 4               # recherches Claude par volet (3 volets ; 10 $ les 1 000)
+  lectures_web: 4                 # pages ou PDF lus par volet (gratuit, tokens seuls)
   requetes_exa: 12                # requêtes Exa par flash (7 $ les 1 000, contenus inclus)
-  tokens_max_par_page: 12000      # coupe les pages et PDF longs (le coût dépend surtout de ce volume)
+  tokens_max_par_page: 6000       # coupe les pages et PDF longs (le coût dépend surtout de ce volume)
   candidats_max: 15               # signaux candidats remontés par la recherche (répartis entre les volets)
   signaux_max: 5                  # signaux retenus dans le flash
   budget_dollars_par_flash: 8     # au-delà, la recherche conclut avec ce qu'elle a ; le flash est quand même rédigé

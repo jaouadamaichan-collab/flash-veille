@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import traceback
@@ -63,8 +64,11 @@ def lignes_signaux(flash: dict, candidats: list[dict], rediges: dict, theme_code
         texte = c.get("faits", "")
         if raisons.get(i):
             texte += f"\n[Écarté par l'agent : {raisons[i]}]"
-        lignes.append({"theme_code": theme_code, "retenu": False, "titre": c.get("titre", "?"), "texte": texte,
-                       "programme_code": (c.get("programme") or "")[:2] or None, "sources": c["sources"]})
+        code = (c.get("programme") or "").strip()[:2].upper()
+        lignes.append({"theme_code": theme_code, "retenu": False, "rang": None, "niveau": None, "titre": c.get("titre", "?"),
+                       "texte": texte, "etiquette": None, "domaine": None, "horizon": None,
+                       "programme_code": code if code in ("P1", "P2", "P3", "P4", "P5") else None, "programme": None,
+                       "action": None, "sources": c["sources"], "a_la_une": False})
     return lignes
 
 
@@ -154,6 +158,8 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
         budget_recherche = float(cfg.limites["budget_dollars_par_flash"]) * float(cfg.limites.get("part_recherche", 0.75)) - compteur.cout
         brut, urls_vues = recherche.lancer(claude, cfg, periode, resultats_exa, contexte, exclus, budget_recherche)
         problemes += [str(p) for p in brut.get("problemes", [])][:5]
+        SORTIE.mkdir(exist_ok=True)
+        (SORTIE / "recherche.json").write_text(json.dumps(brut, ensure_ascii=False, indent=1), encoding="utf-8")  # diagnostic
         candidats, pb = controles.filtrer_candidats(brut["candidats"], periode, urls_vues, noms_interdits, exclus, historique)
         problemes += pb
         print(f"{len(brut['candidats'])} candidats remontés, {len(candidats)} après contrôles, coût {compteur.cout:.2f} $")
@@ -196,6 +202,7 @@ def executer(mode: str, jour: date, sans_mail: bool) -> int:
     except Exception as e:
         detail = f"{type(e).__name__} : {e}"
         traceback.print_exc()
+        print("Usage au moment de l'échec :", compteur.resume())
         if flash_id is not None and not test:
             base.supprimer_edition(flash_id)  # le brouillon n'est pas parti : le rattrapage du mercredi le refera
             flash_id = None

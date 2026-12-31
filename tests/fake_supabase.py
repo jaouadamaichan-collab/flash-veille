@@ -5,7 +5,30 @@ from __future__ import annotations
 import copy
 import itertools
 import re
+from pathlib import Path
 from types import SimpleNamespace
+
+SCHEMA = (Path(__file__).resolve().parent.parent / "sql" / "schema.sql").read_text()
+
+
+def _non_nulles() -> dict[str, set[str]]:
+    """Colonnes NOT NULL de chaque table, lues dans sql/schema.sql (hors identifiants générés)."""
+    sortie = {}
+    for table, bloc in re.findall(r"create table if not exists (\w+) \((.*?)\n\);", SCHEMA, re.S):
+        cols = set()
+        for ligne in bloc.splitlines():
+            l = ligne.strip()
+            if "not null" in l and "generated always" not in l and not l.startswith("--"):
+                cols.add(l.split()[0])
+        sortie[table] = cols
+    return sortie
+
+
+NON_NULLES = _non_nulles()
+
+
+class ErreurPostgrest(Exception):
+    pass
 
 
 class Requete:
@@ -64,8 +87,15 @@ class Requete:
         t = self.base.tables.setdefault(self.table, [])
         if self.op == "insert":
             lignes = self.valeurs if isinstance(self.valeurs, list) else [self.valeurs]
+            if isinstance(self.valeurs, list) and len(lignes) > 1:
+                # Comme PostgREST : une colonne absente d'une ligne d'une insertion groupée vaut NULL
+                colonnes = set().union(*lignes)
+                lignes = [{**{k: None for k in colonnes}, **l} for l in lignes]
             sortie = []
             for l in lignes:
+                for col in NON_NULLES.get(self.table, ()):
+                    if col in l and l[col] is None:
+                        raise ErreurPostgrest(f'null value in column "{col}" of relation "{self.table}" violates not-null constraint')
                 l = {**self.base.defauts.get(self.table, {}), **copy.deepcopy(l)}
                 l.setdefault("version" if self.table == "flash_parametres" else "id", next(self.base.ids))
                 t.append(l)

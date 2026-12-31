@@ -62,8 +62,14 @@ class Base:
         self.c.table("flash_editions").delete().eq("id", edition_id).execute()
 
     def enregistrer_signaux(self, flash_id: int, lignes: list[dict]) -> None:
-        if lignes:
-            self.c.table("flash_signaux").insert([{**l, "edition_id": flash_id} for l in lignes]).execute()
+        """Insertion groupée. PostgREST met NULL (et non la valeur par défaut) dans une colonne absente d'une
+        des lignes : toutes les lignes reçoivent donc les mêmes colonnes."""
+        if not lignes:
+            return
+        defauts = {"a_la_une": False, "sources": [], "retenu": False}
+        colonnes = set().union(*lignes)
+        completes = [{**{k: defauts.get(k) for k in colonnes}, **l, "edition_id": flash_id} for l in lignes]
+        self.c.table("flash_signaux").insert(completes).execute()
 
     def historique(self, n_flashs: int = 8) -> list[dict]:
         """Signaux retenus des derniers flashs normaux non abandonnés (pour ne pas les reproposer)."""
